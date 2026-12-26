@@ -10,6 +10,7 @@ internet, a rate limit) you can run it again and it carries on from there.
 import csv
 import json
 import re
+import sys
 import time
 from pathlib import Path
 from statistics import mean, median
@@ -307,4 +308,6 @@ def main():
 
 
 if __name__ == "__main__":
+    if len(sys.argv) > 1:  # e.g. python evaluate.py tests/test_messages_2.csv
+        TEST_FILE = Path(sys.argv[1])
     main()
