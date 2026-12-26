@@ -1,13 +1,16 @@
-"""Manipulation risk score, from the model that train.py saves."""
+"""Manipulation risk score, from the DistilBERT model that train_bert.py saves."""
 
 import re
 from functools import lru_cache
 from pathlib import Path
 
-import joblib
+import numpy as np
+import onnxruntime
+from tokenizers import Tokenizer
 
-RISK_MODEL = "tfidf-logreg-v2"  # logged with every score, to tell model versions apart
-MODEL_FILE = Path("models/risk.joblib")
+RISK_MODEL = "distilbert-v1"  # logged with every score, to tell model versions apart
+MODEL_FILE = Path("models/risk.onnx")
+MAX_TOKENS = 512  # the most DistilBERT can read at once
 
 
 def clean(text: str) -> str:
@@ -23,12 +26,30 @@ def clean(text: str) -> str:
 
 @lru_cache  # remembers the result, so the file is only read once
 def load_model():
+    """Return the tokenizer (text -> numbers) and the network (numbers -> two scores).
+
+    Both are in one file, so they can't get mixed up between versions. ONNX is a format for
+    trained models. It lets the app run DistilBERT without installing PyTorch.
+    """
     if not MODEL_FILE.exists():
-        raise FileNotFoundError("No trained model yet. Run: python train.py")
-    return joblib.load(MODEL_FILE)
+        raise FileNotFoundError("No trained model yet. Run: python train_bert.py")
+    network = onnxruntime.InferenceSession(MODEL_FILE)
+    tokenizer = Tokenizer.from_str(network.get_modelmeta().custom_metadata_map["tokenizer"])
+    tokenizer.enable_truncation(MAX_TOKENS)
+    return tokenizer, network
 
 
 def score_risk(message: str) -> float:
     """Return 0.0 (looks honest) to 1.0 (looks manipulative)."""
-    # The model takes a list of messages and returns [P(honest), P(manipulative)] for each.
-    return float(load_model().predict_proba([message])[0][1])
+    tokenizer, network = load_model()
+    first = tokenizer.encode(clean(message))
+    # Text past the limit comes back as extra parts. Score them all and keep the highest,
+    # so a trick can't hide at the end of a very long message.
+    return max(_score_tokens(network, part.ids) for part in [first, *first.overflowing])
+
+
+def _score_tokens(network, ids: list[int]) -> float:
+    inputs = {"input_ids": np.array([ids]), "attention_mask": np.ones((1, len(ids)), dtype=np.int64)}
+    honest, manipulative = network.run(None, inputs)[0][0]
+    # Softmax: turns the two raw scores into two probabilities that add up to 1.
+    return float(1 / (1 + np.exp(honest - manipulative)))

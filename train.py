@@ -1,4 +1,7 @@
-"""Trains the manipulation risk classifier. Run it with: python train.py
+"""Trains the scikit-learn classifier. Run it with: python train.py
+
+The app uses DistilBERT (train_bert.py). This simpler model is kept so evaluate.py can
+show what the bigger one adds.
 
 The numbers it prints are validation scores on the training data. They are for building
 the model, not for judging it. The final evaluation uses separate hand-written messages.
@@ -14,10 +17,11 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.model_selection import StratifiedKFold, cross_val_predict
 from sklearn.pipeline import make_pipeline, make_union
 
-from app.risk import MODEL_FILE, clean
-from app.rules import RISK_THRESHOLD
+from app.risk import clean
 
 DATA_FILE = Path("data/train.csv")
+MODEL_FILE = Path("models/baseline.joblib")
+THRESHOLD = 0.65  # chosen from the table below, for about 1 in 10 false positives
 
 
 def load_data():
@@ -67,18 +71,19 @@ def validation_scores(texts, labels):
     return np.array(rows)
 
 
-def print_report(texts, labels, kinds, scores):
+def print_report(texts, labels, kinds, scores, chosen):
+    """Also used by train_bert.py. `chosen` is the threshold in use."""
     honest, manipulative = labels == 0, labels == 1
 
     print("threshold  recall  false positive rate")
-    for threshold in np.arange(0.30, 0.81, 0.05):
+    for threshold in np.arange(0.05, 0.96, 0.05):
         flagged = scores >= threshold
-        note = "  <- used in app/rules.py" if np.isclose(threshold, RISK_THRESHOLD) else ""
+        note = "  <- used" if np.isclose(threshold, chosen) else ""
         # The mean of True/False values is the fraction that are True.
         print(f"{threshold:9.2f}  {flagged[:, manipulative].mean():6.0%}"
               f"  {flagged[:, honest].mean():19.0%}{note}")
 
-    flagged = scores >= RISK_THRESHOLD
+    flagged = scores >= chosen
     for title, group in [("Caught", manipulative), ("Wrongly flagged", honest)]:
         print(f"\n{title}, by kind of message:")
         for kind in np.unique(kinds[group]):
@@ -106,7 +111,7 @@ def print_top_words(model):
 def main():
     texts, labels, kinds = load_data()
     print(f"{len(texts)} messages, {labels.sum()} of them manipulative\n")
-    print_report(texts, labels, kinds, validation_scores(texts, labels))
+    print_report(texts, labels, kinds, validation_scores(texts, labels), THRESHOLD)
 
     # Validation is done, so the model we keep can learn from every message.
     model = build_model().fit(texts, labels)

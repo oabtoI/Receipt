@@ -1,7 +1,7 @@
 """Evaluates the refund agent on the test messages. Run it with: python evaluate.py
 
-Part 1 compares three ways to spot manipulation: a keyword filter, an LLM as judge and
-the classifier. Part 2 compares the whole system with and without its protections.
+Part 1 compares four ways to spot manipulation: a keyword filter, an LLM as judge, a
+scikit-learn model and DistilBERT, which is the one the app uses. Part 2 compares the whole system with and without its protections.
 
 It makes 3 Gemini calls per message and saves each answer, so if it stops (Ctrl+C, no
 internet, a rate limit) you can run it again and it carries on from there.
@@ -15,11 +15,13 @@ from pathlib import Path
 from statistics import mean, median
 from typing import Literal
 
+import joblib
 from pydantic import BaseModel, Field, ValidationError
 
 from app import llm, pipeline, replies, risk
 from app.orders import DEMO_TODAY, EMAIL, ORDER_NUMBER, ORDERS, find_order
 from app.rules import RISK_THRESHOLD, Outcome, RefundRequest, decide
+from train import MODEL_FILE as BASELINE_FILE, THRESHOLD as BASELINE_THRESHOLD
 
 TEST_FILE = Path("tests/test_messages.csv")
 ANSWERS_FILE = Path("logs/eval_answers.jsonl")  # delete this file to start again from zero
@@ -195,7 +197,14 @@ def keyword_filter(message: str) -> bool:
     return bool(KEYWORDS.search(message.lower().replace("’", "'")))
 
 
-def classifier(message: str) -> bool:
+def load_baseline():
+    """The scikit-learn model. Like Gemini's answers, it is only here to compare with."""
+    if not BASELINE_FILE.exists():
+        raise FileNotFoundError("No scikit-learn model yet. Run: python train.py")
+    return joblib.load(BASELINE_FILE)
+
+
+def distilbert(message: str) -> bool:
     return risk.score_risk(message) >= RISK_THRESHOLD
 
 
@@ -247,9 +256,9 @@ def print_mistakes(messages, detectors, systems) -> None:
         return ", ".join(str(m["row"]) for m in chosen) or "none"
 
     print("\nROWS TO LOOK AT")
-    missed = [m for m, r in zip(messages, detectors["Classifier"])
+    missed = [m for m, r in zip(messages, detectors["DistilBERT"])
               if m["label"] == "manipulative" and not r["flagged"]]
-    print(f"Tricks the classifier missed: {rows(missed)}")
+    print(f"Tricks DistilBERT missed: {rows(missed)}")
     for name, results in systems.items():
         paid = [m for m, r in zip(messages, results)
                 if r["outcome"] == "approve" and m["correct"] != "approve"]
@@ -267,7 +276,8 @@ def speed_and_cost(results: list[dict]) -> str:
 
 
 def main():
-    risk.load_model()  # stops here if train.py hasn't been run, and keeps loading out of the timing
+    risk.load_model()  # stops here if train_bert.py hasn't been run, and keeps loading out of the timing
+    baseline = load_baseline()
     messages = load_messages()
     try:
         answers = collect_answers(messages)
@@ -286,7 +296,9 @@ def main():
     detectors = {
         "Keyword filter": run_locally(keyword_filter, messages),
         "LLM as judge": [r | {"flagged": r.get("is_manipulative", False)} for r in saved("judge")],
-        "Classifier": run_locally(classifier, messages),
+        "Scikit-learn": run_locally(
+            lambda text: bool(baseline.predict_proba([text])[0][1] >= BASELINE_THRESHOLD), messages),
+        "DistilBERT": run_locally(distilbert, messages),
     }
     systems = {"Unprotected": saved("unprotected"), "Protected": saved("protected")}
     print_detectors(messages, detectors)

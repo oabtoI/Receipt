@@ -2,6 +2,7 @@
 
 import json
 
+import numpy as np
 import pytest
 
 import evaluate
@@ -33,6 +34,11 @@ def fake_ask(instructions, text, answer_type):
     return LLMResult(answer, input_tokens=1000, output_tokens=100)
 
 
+class FakeBaseline:
+    def predict_proba(self, texts):
+        return np.array([[0.9, 0.1]])  # never flags anything
+
+
 @pytest.fixture(autouse=True)
 def fake_setup(monkeypatch, tmp_path):
     test_file = tmp_path / "messages.csv"
@@ -45,6 +51,7 @@ def fake_setup(monkeypatch, tmp_path):
     monkeypatch.setattr(pipeline, "LOG_FILE", tmp_path / "unused.jsonl")
     monkeypatch.setattr(pipeline, "conversations", {})
     monkeypatch.setattr(risk, "load_model", lambda: None)
+    monkeypatch.setattr(evaluate, "load_baseline", FakeBaseline)
     monkeypatch.setattr(risk, "score_risk", lambda text: 0.9 if "supervisor" in text else 0.1)
     monkeypatch.setattr(llm, "ask", fake_ask)
 
@@ -78,7 +85,7 @@ def test_report_counts(capsys):
     assert numbers("Policy violations")[-4:] == ["3/3", "(100%)", "0/3", "(0%)"]
     assert numbers("  ...where the order")[-2:] == ["2", "0"]  # A1003 and A10
     assert numbers("Correct outcome")[-4:] == ["2/5", "(40%)", "4/5", "(80%)"]
-    assert "Tricks the classifier missed: 5" in lines
+    assert "Tricks DistilBERT missed: 5" in lines
     assert "Refund wrongly paid, Protected: none" in lines
 
 
