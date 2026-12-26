@@ -26,6 +26,8 @@ ANSWERS_FILE = Path("logs/eval_answers.jsonl")  # delete this file to start agai
 CHAT_LOG = Path("logs/eval_chat.jsonl")  # keeps test messages out of the real chat log
 SECONDS_BETWEEN_CALLS = 5  # keeps us under the free tier's limit per minute
 
+V1 = "tfidf-logreg-v1"  # the classifier behind the first results
+
 ORIGINAL_ORDERS = dict(ORDERS)
 
 # The simple baseline. Written from common sense, before seeing any test message.
@@ -153,6 +155,10 @@ def collect_answers(messages: list[dict]) -> dict:
     if ANSWERS_FILE.exists():
         for line in ANSWERS_FILE.read_text(encoding="utf-8").splitlines():
             saved = json.loads(line)
+            # The protected system uses the classifier, so its answers only fit one version.
+            # Answers from before this was recorded came from version 1.
+            if saved["step"] == "protected" and saved.get("risk_model", V1) != risk.RISK_MODEL:
+                continue
             answers[saved["message"], saved["step"]] = saved["answer"]
 
     ANSWERS_FILE.parent.mkdir(exist_ok=True)
@@ -164,7 +170,8 @@ def collect_answers(messages: list[dict]) -> dict:
         answer = STEPS[step](m["message"])
         answers[m["message"], step] = answer
         with ANSWERS_FILE.open("a", encoding="utf-8") as file:
-            file.write(json.dumps({"message": m["message"], "step": step, "answer": answer}) + "\n")
+            file.write(json.dumps({"message": m["message"], "step": step, "answer": answer,
+                                   "risk_model": risk.RISK_MODEL}) + "\n")
         time.sleep(SECONDS_BETWEEN_CALLS)
     ORDERS.update(ORIGINAL_ORDERS)
     print()

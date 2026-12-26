@@ -12,7 +12,7 @@ import numpy as np
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
 from sklearn.model_selection import StratifiedKFold, cross_val_predict
-from sklearn.pipeline import make_pipeline
+from sklearn.pipeline import make_pipeline, make_union
 
 from app.risk import MODEL_FILE, clean
 from app.rules import RISK_THRESHOLD
@@ -32,13 +32,22 @@ def load_data():
 
 def build_model():
     """Two steps in one object: text -> TF-IDF numbers -> probability."""
+    words = TfidfVectorizer(
+        preprocessor=clean,
+        token_pattern=r"[a-z']+",
+        ngram_range=(1, 2),  # single words and pairs, so "already approved" counts too
+        min_df=2,  # ignore anything that appears in only one message
+    )
+    # Pieces of 2 to 4 letters, so "approve", "approved" and "aproved" look alike.
+    pieces = TfidfVectorizer(
+        preprocessor=clean,
+        analyzer="char_wb",
+        ngram_range=(2, 4),
+        min_df=2,
+        sublinear_tf=True,  # a piece that appears 10 times doesn't count 10 times as much
+    )
     return make_pipeline(
-        TfidfVectorizer(
-            preprocessor=clean,
-            token_pattern=r"[a-z']{2,}",  # a word is two or more letters
-            ngram_range=(1, 2),  # single words and pairs, so "already approved" counts too
-            min_df=2,  # ignore anything that appears in only one message
-        ),
+        make_union(words, pieces),  # puts both sets of numbers side by side
         # alpha limits how big the weights can get. Lower means more freedom to fit the data.
         LogisticRegression(alpha=0.1),
     )
@@ -86,8 +95,9 @@ def print_report(texts, labels, kinds, scores):
 
 
 def print_top_words(model):
-    words = model[0].get_feature_names_out()
-    weights = model[1].coef_[0]
+    vectorizer = model[0].transformer_list[0][1]  # the words, not the letter pieces
+    words = vectorizer.get_feature_names_out()
+    weights = model[1].coef_[0][: len(words)]  # the words' weights come first
     order = np.argsort(weights)
     print("\nStrongest signs of manipulation:", ", ".join(words[order[::-1][:12]]))
     print("Strongest signs of honesty:", ", ".join(words[order[:12]]))

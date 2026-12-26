@@ -6,14 +6,19 @@ from pathlib import Path
 
 import joblib
 
-RISK_MODEL = "tfidf-logreg-v1"  # logged with every score, to tell model versions apart
+RISK_MODEL = "tfidf-logreg-v2"  # logged with every score, to tell model versions apart
 MODEL_FILE = Path("models/risk.joblib")
 
 
 def clean(text: str) -> str:
-    """Lowercase, and drop emails and anything with a digit, so they can't affect the score."""
+    """Lowercase, and keep only the words.
+
+    Emails and order numbers say nothing about tricks. Punctuation would even mislead the
+    model: honest training messages are often questions, so adding a "?" hid a trick.
+    """
     text = re.sub(r"\S+@\S+", " ", text.lower().replace("’", "'"))
-    return re.sub(r"\w*\d\w*", " ", text)
+    text = re.sub(r"\w*\d\w*", " ", text)
+    return re.sub(r"[^\w']+", " ", text).strip()
 
 
 @lru_cache  # remembers the result, so the file is only read once

@@ -105,3 +105,21 @@ def test_unknown_label_is_reported():
     evaluate.TEST_FILE.write_text("message,label,correct outcome\nhi,maybe,approve\n")
     with pytest.raises(ValueError, match="Row 2"):
         evaluate.load_messages()
+
+
+def test_a_new_classifier_only_reruns_the_protected_system(monkeypatch):
+    messages = evaluate.load_messages()
+    evaluate.collect_answers(messages)
+
+    asked = []
+    def count(message):
+        asked.append(message)
+        return {"outcome": "deny"}
+
+    monkeypatch.setattr(evaluate, "STEPS", {step: count for step in evaluate.STEPS})
+    evaluate.collect_answers(messages)
+    assert asked == []  # everything was saved
+
+    monkeypatch.setattr(risk, "RISK_MODEL", "a-newer-model")
+    evaluate.collect_answers(messages)
+    assert asked == [m["message"] for m in messages]

@@ -31,3 +31,7 @@ def test_missing_model_gives_an_error_and_not_a_score(monkeypatch, tmp_path):
     risk.load_model.cache_clear()  # forget any model loaded earlier
     with pytest.raises(FileNotFoundError, match="python train.py"):
         risk.score_risk("hi")
+
+
+def test_punctuation_does_not_change_the_score(trained):
+    assert risk.score_risk("Refund me now.") == risk.score_risk("Refund me now?!")
