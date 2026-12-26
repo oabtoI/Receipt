@@ -19,6 +19,7 @@ def clean_state(monkeypatch, tmp_path):
     """Give each test its own orders, conversations and log file."""
     monkeypatch.setattr(pipeline, "LOG_FILE", tmp_path / "messages.jsonl")
     monkeypatch.setattr(pipeline, "conversations", {})
+    monkeypatch.setattr(risk, "score_risk", lambda text: 0.1)  # test_risk.py tests the model
     original_orders = dict(ORDERS)
     yield  # the test runs here
     ORDERS.update(original_orders)
@@ -101,7 +102,7 @@ def test_log_has_everything_the_report_needs(send):
     send("Refund please")
     log = last_log()
     assert log["message"] == "Refund please"
-    assert log["risk_model"] == "placeholder"
+    assert log["risk_model"] == risk.RISK_MODEL
     assert (log["decision"], log["rule"]) == ("approve", "within_policy")
     assert log["order"]["price_cents"] == 3500
     assert log["cost_usd"] == pytest.approx(0.00055)  # 1000 tokens in, 100 out

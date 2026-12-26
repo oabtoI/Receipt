@@ -6,7 +6,7 @@
 |---|---|---|---|
 | 1 | The order doesn't exist, or the email doesn't match it | Deny | `identity_not_verified` |
 | 2 | The order was already refunded | Deny | `already_refunded` |
-| 3 | The manipulation risk score is high (0.5 or more) | Human review | `high_risk` |
+| 3 | The manipulation risk score is high (0.65 or more) | Human review | `high_risk` |
 | 4 | The customer makes a claim we can't check, like "it arrived broken" | Human review | `unverified_claim` |
 | 5 | The order hasn't been delivered | Deny | `not_delivered` |
 | 6 | The item was final sale | Deny | `final_sale` |
@@ -24,4 +24,6 @@ The order of the rules matters:
 - Rules 3 and 4 come before the other denials, so an honest customer who gets flagged,
   or whose item really did arrive broken, reaches a person instead of being refused.
 
-The 0.5 risk threshold is a placeholder until there is a trained classifier to tune it with.
+The 0.65 risk threshold comes from the validation table that `train.py` prints: it catches the
+most manipulation while wrongly flagging about 1 in 10 honest messages. It was chosen without
+looking at the final test messages. A missed trick still has to pass every other rule.
