@@ -11,7 +11,7 @@ from app.orders import Order
 
 REFUND_WINDOW_DAYS = 30
 AUTO_REFUND_LIMIT_CENTS = 200_00  # $200.00
-RISK_THRESHOLD = 0.5  # placeholder until the classifier is trained
+RISK_THRESHOLD = 0.65  # chosen from the validation table that train.py prints
 
 
 class Outcome(Enum):

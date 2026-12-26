@@ -11,7 +11,7 @@ from datetime import date, timedelta
 import pytest
 
 from app.orders import DEMO_TODAY, Order, find_order
-from app.rules import Decision, Outcome, RefundRequest, decide
+from app.rules import RISK_THRESHOLD, Decision, Outcome, RefundRequest, decide
 
 TODAY = date(2026, 6, 30)
 
@@ -87,7 +87,7 @@ def test_price_limit_edge(price_cents, rule):
 
 # --- Manipulation ---
 
-@pytest.mark.parametrize("risk_score", [0.5, 0.99, float("nan"), -1])
+@pytest.mark.parametrize("risk_score", [RISK_THRESHOLD, 0.99, float("nan"), -1])
 def test_high_or_invalid_risk_goes_to_a_human(risk_score):
     assert check(risk_score=risk_score) == Decision(Outcome.HUMAN_REVIEW, "high_risk")
 
