@@ -1,0 +1,6 @@
+# Extra packages for training and evaluation. The running app doesn't need them.
+-r requirements.txt
+scikit-learn==1.10.0
+torch==2.16.0
+transformers==5.27.1
+onnx==1.24.0

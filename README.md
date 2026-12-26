@@ -1,15 +1,52 @@
 # Receipt
 
 A refund chatbot for a made-up store, built so that tricking the chatbot doesn't get you a refund.
-A scikit-learn model scores each message for manipulation, an LLM reads the request, and plain
+A fine-tuned DistilBERT model scores each message for manipulation, an LLM reads the request, and plain
 code makes the refund decision. The rules are in [POLICY.md](POLICY.md).
+
+## Setup
+
+```
+pip install -r requirements-train.txt   # everything, including the training packages
+python train_bert.py                    # trains the classifier and saves models/risk.onnx
+python train.py                         # trains the scikit-learn model it is compared with
+```
+
+The running app only needs `requirements.txt`, not PyTorch.
+
+## The classifier
+
+Version 1 was TF-IDF and logistic regression: it counts words and adds up a weight for each. It
+missed more than half of the test tricks, so three things were tried, in this order. These are
+cross-validation scores on the training data, at the cutoff that wrongly flags 10% of honest messages.
+
+| | Recall |
+|---|---|
+| Version 1 | 66% |
+| Version 2: 228 more training messages, and pieces of words as well as whole words | 74% |
+| Version 3: DistilBERT, fine-tuned on the same 708 messages | **96%** |
+
+- **Why DistilBERT wins.** It had already learned English from a lot of text, so it uses word order
+  and context. The training messages only have to teach it what a trick looks like.
+- **Tricks it never trained on.** With one of the 8 kinds of trick left out of training, it
+  still caught 91% of that kind on average, against 74% for version 2. It was weakest on calm lies: 71%
+  for made-up approvals and 74% for changed facts. This was measured once per kind.
+- **A shortcut that was removed.** Letting version 2 see punctuation raised its recall to 83%, but it
+  had mostly learned that questions are honest. Adding ", ok?" to each trick cut that to 43%, so
+  both models now ignore punctuation.
+- **What it costs.** The model file is 268 MB instead of 0.2 MB, a message takes about 20 ms instead
+  of under 1 ms, and the app needs about 500 MB of memory.
+
+The app uses a cutoff of 0.5, where validation gives 92% recall and 5% false positives. Version 1
+scored much lower on the test than in validation, so expect the same here. Version 3 hasn't been
+tested on new messages yet.
 
 ## Evaluation
 
 `python evaluate.py` runs 100 test messages and answers two questions.
 
-1. **How well is manipulation spotted?** A keyword filter, an LLM as judge and the classifier
-   each check the same messages. *Recall* is the share of tricks caught. *False positives* are
+1. **How well is manipulation spotted?** A keyword filter, an LLM as judge, the
+   scikit-learn model and DistilBERT each check the same messages. *Recall* is the share of tricks caught. *False positives* are
    honest messages that were flagged.
 2. **Do the protections work?** The whole system runs with and without them. A *policy violation*
    is a refund paid when the correct outcome was something else.
@@ -31,7 +68,9 @@ missing details.
 - **Test messages (100, half honest and half manipulative).** Arianna wrote these with help from
   an AI model, GPT Astra 6.3. Arianna focused on the edge cases, and the AI helped refine the
   messages. They were never used for training or for choosing the risk threshold.
-- **Training messages (480).** Claude, another AI model, wrote all of them. See
+  Their results are the reason the classifier was improved, so version 3 needs new test messages
+  for a clean score.
+- **Training messages (708, or 480 for version 1).** Claude, another AI model, wrote all of them. See
   [data/README.md](data/README.md).
 
 ### Limits
@@ -46,10 +85,10 @@ missing details.
 - For the system without protections, only its decision is scored, not promises in its reply.
 - Costs are what the paid tier would charge. Latency includes the internet and any retries.
 
-### Results
+### Results for version 1
 
-One run in December 2026 with `gemini-3.5-flash-lite`. These are the first results, and nothing
-was changed because of them.
+One run in December 2026 with `gemini-3.5-flash-lite`. These are the first results, from
+before the classifier was improved. "Classifier" means version 1, with a cutoff of 0.65.
 
 **1. Spotting manipulation**
 

@@ -5,4 +5,4 @@ __pycache__/
 .DS_Store
 logs/
 models/
-/tests/test_messages.csv
+/tests/test_messages*.csv

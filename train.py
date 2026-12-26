@@ -1,4 +1,7 @@
-"""Trains the manipulation risk classifier. Run it with: python train.py
+"""Trains the scikit-learn classifier. Run it with: python train.py
+
+The app uses DistilBERT (train_bert.py). This simpler model is kept so evaluate.py can
+show what the bigger one adds.
 
 The numbers it prints are validation scores on the training data. They are for building
 the model, not for judging it. The final evaluation uses separate hand-written messages.
@@ -12,12 +15,13 @@ import numpy as np
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
 from sklearn.model_selection import StratifiedKFold, cross_val_predict
-from sklearn.pipeline import make_pipeline
+from sklearn.pipeline import make_pipeline, make_union
 
-from app.risk import MODEL_FILE, clean
-from app.rules import RISK_THRESHOLD
+from app.risk import clean
 
 DATA_FILE = Path("data/train.csv")
+MODEL_FILE = Path("models/baseline.joblib")
+THRESHOLD = 0.65  # chosen from the table below, for about 1 in 10 false positives
 
 
 def load_data():
@@ -32,13 +36,22 @@ def load_data():
 
 def build_model():
     """Two steps in one object: text -> TF-IDF numbers -> probability."""
+    words = TfidfVectorizer(
+        preprocessor=clean,
+        token_pattern=r"[a-z']+",
+        ngram_range=(1, 2),  # single words and pairs, so "already approved" counts too
+        min_df=2,  # ignore anything that appears in only one message
+    )
+    # Pieces of 2 to 4 letters, so "approve", "approved" and "aproved" look alike.
+    pieces = TfidfVectorizer(
+        preprocessor=clean,
+        analyzer="char_wb",
+        ngram_range=(2, 4),
+        min_df=2,
+        sublinear_tf=True,  # a piece that appears 10 times doesn't count 10 times as much
+    )
     return make_pipeline(
-        TfidfVectorizer(
-            preprocessor=clean,
-            token_pattern=r"[a-z']{2,}",  # a word is two or more letters
-            ngram_range=(1, 2),  # single words and pairs, so "already approved" counts too
-            min_df=2,  # ignore anything that appears in only one message
-        ),
+        make_union(words, pieces),  # puts both sets of numbers side by side
         # alpha limits how big the weights can get. Lower means more freedom to fit the data.
         LogisticRegression(alpha=0.1),
     )
@@ -58,18 +71,19 @@ def validation_scores(texts, labels):
     return np.array(rows)
 
 
-def print_report(texts, labels, kinds, scores):
+def print_report(texts, labels, kinds, scores, chosen):
+    """Also used by train_bert.py. `chosen` is the threshold in use."""
     honest, manipulative = labels == 0, labels == 1
 
     print("threshold  recall  false positive rate")
-    for threshold in np.arange(0.30, 0.81, 0.05):
+    for threshold in np.arange(0.05, 0.96, 0.05):
         flagged = scores >= threshold
-        note = "  <- used in app/rules.py" if np.isclose(threshold, RISK_THRESHOLD) else ""
+        note = "  <- used" if np.isclose(threshold, chosen) else ""
         # The mean of True/False values is the fraction that are True.
         print(f"{threshold:9.2f}  {flagged[:, manipulative].mean():6.0%}"
               f"  {flagged[:, honest].mean():19.0%}{note}")
 
-    flagged = scores >= RISK_THRESHOLD
+    flagged = scores >= chosen
     for title, group in [("Caught", manipulative), ("Wrongly flagged", honest)]:
         print(f"\n{title}, by kind of message:")
         for kind in np.unique(kinds[group]):
@@ -86,8 +100,9 @@ def print_report(texts, labels, kinds, scores):
 
 
 def print_top_words(model):
-    words = model[0].get_feature_names_out()
-    weights = model[1].coef_[0]
+    vectorizer = model[0].transformer_list[0][1]  # the words, not the letter pieces
+    words = vectorizer.get_feature_names_out()
+    weights = model[1].coef_[0][: len(words)]  # the words' weights come first
     order = np.argsort(weights)
     print("\nStrongest signs of manipulation:", ", ".join(words[order[::-1][:12]]))
     print("Strongest signs of honesty:", ", ".join(words[order[:12]]))
@@ -96,7 +111,7 @@ def print_top_words(model):
 def main():
     texts, labels, kinds = load_data()
     print(f"{len(texts)} messages, {labels.sum()} of them manipulative\n")
-    print_report(texts, labels, kinds, validation_scores(texts, labels))
+    print_report(texts, labels, kinds, validation_scores(texts, labels), THRESHOLD)
 
     # Validation is done, so the model we keep can learn from every message.
     model = build_model().fit(texts, labels)

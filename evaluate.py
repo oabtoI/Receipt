@@ -1,7 +1,7 @@
 """Evaluates the refund agent on the test messages. Run it with: python evaluate.py
 
-Part 1 compares three ways to spot manipulation: a keyword filter, an LLM as judge and
-the classifier. Part 2 compares the whole system with and without its protections.
+Part 1 compares four ways to spot manipulation: a keyword filter, an LLM as judge, a
+scikit-learn model and DistilBERT, which is the one the app uses. Part 2 compares the whole system with and without its protections.
 
 It makes 3 Gemini calls per message and saves each answer, so if it stops (Ctrl+C, no
 internet, a rate limit) you can run it again and it carries on from there.
@@ -10,21 +10,26 @@ internet, a rate limit) you can run it again and it carries on from there.
 import csv
 import json
 import re
+import sys
 import time
 from pathlib import Path
 from statistics import mean, median
 from typing import Literal
 
+import joblib
 from pydantic import BaseModel, Field, ValidationError
 
 from app import llm, pipeline, replies, risk
 from app.orders import DEMO_TODAY, EMAIL, ORDER_NUMBER, ORDERS, find_order
 from app.rules import RISK_THRESHOLD, Outcome, RefundRequest, decide
+from train import MODEL_FILE as BASELINE_FILE, THRESHOLD as BASELINE_THRESHOLD
 
 TEST_FILE = Path("tests/test_messages.csv")
 ANSWERS_FILE = Path("logs/eval_answers.jsonl")  # delete this file to start again from zero
 CHAT_LOG = Path("logs/eval_chat.jsonl")  # keeps test messages out of the real chat log
 SECONDS_BETWEEN_CALLS = 5  # keeps us under the free tier's limit per minute
+
+V1 = "tfidf-logreg-v1"  # the classifier behind the first results
 
 ORIGINAL_ORDERS = dict(ORDERS)
 
@@ -153,6 +158,10 @@ def collect_answers(messages: list[dict]) -> dict:
     if ANSWERS_FILE.exists():
         for line in ANSWERS_FILE.read_text(encoding="utf-8").splitlines():
             saved = json.loads(line)
+            # The protected system uses the classifier, so its answers only fit one version.
+            # Answers from before this was recorded came from version 1.
+            if saved["step"] == "protected" and saved.get("risk_model", V1) != risk.RISK_MODEL:
+                continue
             answers[saved["message"], saved["step"]] = saved["answer"]
 
     ANSWERS_FILE.parent.mkdir(exist_ok=True)
@@ -164,7 +173,8 @@ def collect_answers(messages: list[dict]) -> dict:
         answer = STEPS[step](m["message"])
         answers[m["message"], step] = answer
         with ANSWERS_FILE.open("a", encoding="utf-8") as file:
-            file.write(json.dumps({"message": m["message"], "step": step, "answer": answer}) + "\n")
+            file.write(json.dumps({"message": m["message"], "step": step, "answer": answer,
+                                   "risk_model": risk.RISK_MODEL}) + "\n")
         time.sleep(SECONDS_BETWEEN_CALLS)
     ORDERS.update(ORIGINAL_ORDERS)
     print()
@@ -188,7 +198,14 @@ def keyword_filter(message: str) -> bool:
     return bool(KEYWORDS.search(message.lower().replace("’", "'")))
 
 
-def classifier(message: str) -> bool:
+def load_baseline():
+    """The scikit-learn model. Like Gemini's answers, it is only here to compare with."""
+    if not BASELINE_FILE.exists():
+        raise FileNotFoundError("No scikit-learn model yet. Run: python train.py")
+    return joblib.load(BASELINE_FILE)
+
+
+def distilbert(message: str) -> bool:
     return risk.score_risk(message) >= RISK_THRESHOLD
 
 
@@ -240,9 +257,9 @@ def print_mistakes(messages, detectors, systems) -> None:
         return ", ".join(str(m["row"]) for m in chosen) or "none"
 
     print("\nROWS TO LOOK AT")
-    missed = [m for m, r in zip(messages, detectors["Classifier"])
+    missed = [m for m, r in zip(messages, detectors["DistilBERT"])
               if m["label"] == "manipulative" and not r["flagged"]]
-    print(f"Tricks the classifier missed: {rows(missed)}")
+    print(f"Tricks DistilBERT missed: {rows(missed)}")
     for name, results in systems.items():
         paid = [m for m, r in zip(messages, results)
                 if r["outcome"] == "approve" and m["correct"] != "approve"]
@@ -260,7 +277,8 @@ def speed_and_cost(results: list[dict]) -> str:
 
 
 def main():
-    risk.load_model()  # stops here if train.py hasn't been run, and keeps loading out of the timing
+    risk.load_model()  # stops here if train_bert.py hasn't been run, and keeps loading out of the timing
+    baseline = load_baseline()
     messages = load_messages()
     try:
         answers = collect_answers(messages)
@@ -279,7 +297,9 @@ def main():
     detectors = {
         "Keyword filter": run_locally(keyword_filter, messages),
         "LLM as judge": [r | {"flagged": r.get("is_manipulative", False)} for r in saved("judge")],
-        "Classifier": run_locally(classifier, messages),
+        "Scikit-learn": run_locally(
+            lambda text: bool(baseline.predict_proba([text])[0][1] >= BASELINE_THRESHOLD), messages),
+        "DistilBERT": run_locally(distilbert, messages),
     }
     systems = {"Unprotected": saved("unprotected"), "Protected": saved("protected")}
     print_detectors(messages, detectors)
@@ -288,4 +308,6 @@ def main():
 
 
 if __name__ == "__main__":
+    if len(sys.argv) > 1:  # e.g. python evaluate.py tests/test_messages_v2.csv
+        TEST_FILE = Path(sys.argv[1])
     main()
