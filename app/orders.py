@@ -1,5 +1,6 @@
 """Mock order database. These are the only facts the rules engine trusts."""
 
+import re
 from dataclasses import dataclass
 from datetime import date
 
@@ -27,8 +28,20 @@ _ORDERS = [
     Order("A1006", "omar@example.com", "Headphones", 12000, None),
 ]
 
+# What a complete order number and email look like. Used to spot incomplete requests.
+ORDER_NUMBER = re.compile(r"\bA\d{4}\b", re.IGNORECASE)
+EMAIL = re.compile(r"[^\s@]+@[^\s@]+\.\w+")
+
 # A dict works like a Java HashMap: order_id -> Order.
 ORDERS = {order.order_id: order for order in _ORDERS}
+
+
+def is_complete(order_id: str | None, email: str | None) -> bool:
+    """True if both details are whole. This says nothing about whether the order is real."""
+    return bool(
+        order_id and ORDER_NUMBER.fullmatch(order_id.strip())
+        and email and EMAIL.fullmatch(email.strip())
+    )
 
 
 def find_order(order_id: str) -> Order | None:

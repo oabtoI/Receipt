@@ -14,6 +14,9 @@
 | 8 | It cost more than $200 | Human review | `over_auto_limit` |
 | 9 | None of the above | Approve | `within_policy` |
 
+The rules only run once the customer has given a full order number (A and four digits) and a full
+email address. If either is missing or cut short, the bot asks for it and decides nothing yet.
+
 Day 30 still counts, and an order of exactly $200.00 can be approved automatically.
 
 The order of the rules matters:
