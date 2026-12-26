@@ -8,7 +8,7 @@ from pathlib import Path
 from threading import Lock
 
 from app import llm, replies, risk
-from app.orders import DEMO_TODAY, ORDERS, Order, find_order
+from app.orders import DEMO_TODAY, ORDERS, Order, find_order, is_complete
 from app.rules import Decision, Outcome, RefundRequest, decide
 
 LOG_FILE = Path("logs/messages.jsonl")
@@ -69,14 +69,14 @@ def _run_steps(conversation: list[dict], entry: dict) -> str:
 
     # Step 4: plain code decides, and picks the sentence that states the decision.
     decision = None
-    if answer.intent == "refund" and answer.order_id and answer.email:
+    if answer.intent == "refund" and is_complete(answer.order_id, answer.email):
         request = RefundRequest(answer.order_id, answer.email, answer.has_unverified_claim)
         decision, order = _decide_and_record(request, risk_score)
         entry["decision"] = decision.outcome.value
         entry["rule"] = decision.rule
         entry["order"] = _order_facts(order)
         fixed_text = replies.decision_text(decision, order)
-    elif answer.intent == "refund":
+    elif answer.intent == "refund":  # something is missing or cut short, like "A10"
         fixed_text = replies.ASK_FOR_DETAILS
     elif answer.intent == "policy_question":
         fixed_text = replies.POLICY_SUMMARY

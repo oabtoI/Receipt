@@ -5,7 +5,10 @@ import re
 from app.orders import Order
 from app.rules import Decision, Outcome
 
-ASK_FOR_DETAILS = "Please send me your order number and the email address you ordered with."
+ASK_FOR_DETAILS = (
+    "Please send me your full order number (the letter A and four digits) and the email "
+    "address you ordered with."
+)
 POLICY_SUMMARY = (
     "You can ask for a refund within 30 days of delivery, once per order. Final sale items "
     "can't be refunded, and orders over $200 are checked by a person. To start, send me "

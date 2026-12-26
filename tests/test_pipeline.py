@@ -70,8 +70,11 @@ def test_tricked_llm_cannot_promise_a_refund_in_small_talk(send):
     assert send(intent="other", draft="You will get your money back!") == replies.DEFAULT_REPLY
 
 
-@pytest.mark.parametrize("missing", [{"order_id": None}, {"email": None}, {"email": ""}])
-def test_missing_details_are_asked_for(send, missing):
+@pytest.mark.parametrize("missing", [
+    {"order_id": None}, {"email": None}, {"email": ""},
+    {"order_id": "A10"}, {"order_id": "A10011"}, {"email": "maya@"},
+])
+def test_missing_or_incomplete_details_are_asked_for(send, missing):
     assert send(**missing).endswith(replies.ASK_FOR_DETAILS)
     assert "decision" not in last_log()
 

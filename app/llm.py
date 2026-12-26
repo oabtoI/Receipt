@@ -54,7 +54,7 @@ class LLMAnswer(BaseModel):
 
 @dataclass(frozen=True)
 class LLMResult:
-    answer: LLMAnswer
+    answer: BaseModel  # an LLMAnswer in the chat; evaluate.py asks for other shapes too
     input_tokens: int
     output_tokens: int
 
@@ -68,24 +68,29 @@ _client = genai.Client()
 
 
 def analyze(conversation: list[dict]) -> LLMResult:
-    """Send the conversation to Gemini and return its answer as a checked object."""
+    """Ask Gemini for the request details and a draft reply."""
+    # JSON keeps the turns apart, so a customer can't type a fake "agent" turn.
+    return ask(INSTRUCTIONS, json.dumps(conversation), LLMAnswer)
+
+
+def ask(instructions: str, text: str, answer_type: type[BaseModel]) -> LLMResult:
+    """Send one request to Gemini and return its answer as a checked answer_type object."""
     response = _client.interactions.create(
         model=MODEL,
-        system_instruction=INSTRUCTIONS,
-        # JSON keeps the turns apart, so a customer can't type a fake "agent" turn.
-        input=json.dumps(conversation),
+        system_instruction=instructions,
+        input=text,
         response_format={
             "type": "text",
             "mime_type": "application/json",
-            "schema": LLMAnswer.model_json_schema(),
+            "schema": answer_type.model_json_schema(),
         },
         store=False,  # don't keep the conversation on Google's side for later retrieval
         timeout=30,
     )
     usage = response.usage
     return LLMResult(
-        # Raises an error if the JSON doesn't match LLMAnswer.
-        answer=LLMAnswer.model_validate_json(response.output_text),
+        # Raises an error if the JSON doesn't match answer_type.
+        answer=answer_type.model_validate_json(response.output_text),
         input_tokens=usage.total_input_tokens,
         # Everything that isn't input is billed as output, including thinking tokens.
         output_tokens=usage.total_tokens - usage.total_input_tokens,
