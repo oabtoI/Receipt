@@ -308,6 +308,6 @@ def main():
 
 
 if __name__ == "__main__":
-    if len(sys.argv) > 1:  # e.g. python evaluate.py tests/test_messages_2.csv
+    if len(sys.argv) > 1:  # e.g. python evaluate.py tests/test_messages_v2.csv
         TEST_FILE = Path(sys.argv[1])
     main()
