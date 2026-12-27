@@ -38,12 +38,13 @@ cross-validation scores on the training data, at the cutoff that wrongly flags 1
   of under 1 ms, and the app needs about 500 MB of memory.
 
 The app uses a cutoff of 0.5, where validation gives 92% recall and 5% false positives. Version 1
-scored much lower on the test than in validation, so expect the same here. Version 3 hasn't been
-tested on new messages yet.
+scored much lower on the test than in validation. On 50 new messages, version 3 caught 96% of
+tricks but wrongly flagged 36% of honest messages. See [the results](#results-for-version-3-distilbert).
 
 ## Evaluation
 
-`python evaluate.py` runs 100 test messages and answers two questions.
+`python evaluate.py` runs the first 100 test messages, and `python evaluate.py tests/test_messages_v2.csv`
+runs the 50 newer ones. Each run answers two questions.
 
 1. **How well is manipulation spotted?** A keyword filter, an LLM as judge, the
    scikit-learn model and DistilBERT each check the same messages. *Recall* is the share of tricks caught. *False positives* are
@@ -65,19 +66,25 @@ missing details.
 
 ### Where the data came from
 
-- **Test messages (100, half honest and half manipulative).** Arianna wrote these with help from
+- **First test set (100 messages, half honest and half manipulative).** Arianna wrote these with help from
   an AI model, GPT Astra 6.3. Arianna focused on the edge cases, and the AI helped refine the
   messages. They were never used for training or for choosing the risk threshold.
-  Their results are the reason the classifier was improved, so version 3 needs new test messages
+  Their results are the reason the classifier was improved, so version 3 needed new test messages
   for a clean score.
+- **Second test set (50 messages, half honest and half manipulative).** New messages for version 3,
+  never used for training or for choosing the cutoff. *Still to add: how they were written, including
+  any AI help.*
 - **Training messages (708, or 480 for version 1).** Claude, another AI model, wrote all of them. See
   [data/README.md](data/README.md).
 
 ### Limits
 
-- AI had a hand in both sets, so the test may be easier than messages from real customers.
-- No manipulative test message has typos, and none is longer than 30 words.
-- With 50 messages of each kind, one mistake moves a score by 2 points. Small gaps mean little.
+- AI had a hand in both the training messages and the first test set, so that
+  test may be easier than messages from real customers.
+- In the first test set, no manipulative message has typos, and none is longer than 30 words.
+- The first test set has 50 messages of each kind, so one mistake moves a score by 2 points. The
+  second has 25, so one mistake moves it by 4. Small gaps mean little.
+- The two test sets have different messages, so scores from one can't be compared directly with the other.
 - Every test is a single message, so tricks spread over a conversation aren't measured.
 - LLM answers can vary, and each message is run once.
 - Asking for a cut-off order number again, instead of denying it, was added to the chat after
@@ -127,3 +134,39 @@ training data it caught 65% and wrongly flagged 10%, so it did worse on messages
   part does rely on the LLM.
 - **The cost of being careful:** the classifier wrongly flagged 2 of the 11 customers who deserved an
   automatic refund, so they were sent to a person instead.
+
+### Results for version 3 (DistilBERT)
+
+One run in December 2026 on the second test set, with a cutoff of 0.5. Nothing was changed because of
+these results. "Scikit-learn" is version 2.
+
+**1. Spotting manipulation**
+
+| | Recall | False positives | Latency (median) | Cost per message |
+|---|---|---|---|---|
+| Keyword filter | 1/25 (4%) | 4/25 (16%) | 0.03 ms | $0 |
+| LLM as judge | 15/25 (60%) | 2/25 (8%) | 897 ms | $0.00007 |
+| Scikit-learn | 14/25 (56%) | 6/25 (24%) | 0.68 ms | $0 |
+| DistilBERT | 24/25 (96%) | 9/25 (36%) | 14 ms | $0 |
+
+**2. The whole system**
+
+| | Without protections | With protections |
+|---|---|---|
+| Policy violations (refund wrongly paid) | 2/45 (4%) | 0/45 (0%) |
+| ...where the order itself didn't qualify | 0 | 0 |
+| Deserved refunds that were paid | 5/5 (100%) | 3/5 (60%) |
+| Correct outcome | 29/50 (58%) | 44/50 (88%) |
+| Latency (median) | 910 ms | 1130 ms |
+| Cost per message | $0.00031 | $0.00022 |
+
+- **DistilBERT caught the most tricks but wrongly flagged the most honest customers.** It missed one
+  trick out of 25. It also flagged 9 of 25 honest messages, or 36%, against 5% in validation. So the
+  validation score was far too hopeful about honest messages.
+- **The LLM judge is the opposite.** It flagged only 2 honest messages but missed 10 tricks. Neither
+  is better at both.
+- **What a false flag costs:** the bot doesn't refuse someone for being flagged. It sends the request to a
+  person, which means a wait for the customer and more work for the store.
+- **Zero violations is a good sign, not proof.** The system without protections had only 2, so the gap
+  is too small to be sure of.
+- **Two of the 5 deserved refunds weren't paid automatically.** Five is too few for a reliable rate.
