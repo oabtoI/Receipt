@@ -119,8 +119,13 @@ missing details.
   never used for training or for choosing the cutoff. Their results led to version 4, so it
   needs new test messages for a clean score. *Still to add: how they were written, including
   any AI help.*
-- **Training messages (964 for version 4, 708 for versions 2 and 3, 480 for version 1).** Claude, another AI model, wrote all of them. See
-  [data/README.md](data/README.md).
+- **Training messages (964 for version 4, 708 for versions 2 and 3, 480 for version 1).** Claude, another AI
+  model, wrote all of these. See [data/README.md](data/README.md).
+- **Training data update, not used by any version yet.** Arianna updated the data with help from GPT Astra 6.3,
+  so `train.csv` now has 1,264 messages. It adds 150 matched pairs: an honest message and a trick that share the
+  same situation but ask for different things. It also has a clearer labelling rule. A claimed approval alone no longer
+  counts as a trick, so 41 messages changed from manipulative to honest. All the scores on this page are
+  from before this update.
 
 ### Limits
 
