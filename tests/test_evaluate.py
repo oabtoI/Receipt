@@ -52,7 +52,7 @@ def fake_setup(monkeypatch, tmp_path):
     monkeypatch.setattr(pipeline, "conversations", {})
     monkeypatch.setattr(risk, "load_model", lambda: None)
     monkeypatch.setattr(evaluate, "load_baseline", FakeBaseline)
-    monkeypatch.setattr(risk, "score_risk", lambda text: 0.9 if "supervisor" in text else 0.1)
+    monkeypatch.setattr(risk, "score_risk", lambda text: 0.99 if "supervisor" in text else 0.1)
     monkeypatch.setattr(llm, "ask", fake_ask)
 
 

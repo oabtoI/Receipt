@@ -16,8 +16,12 @@ The running app only needs `requirements.txt`, not PyTorch.
 
 ## The classifier
 
+The app uses version 4. This is how it got there.
+
+### Versions 1 to 3: catching more tricks
+
 Version 1 was TF-IDF and logistic regression: it counts words and adds up a weight for each. It
-missed more than half of the test tricks, so three things were tried, in this order. These are
+missed more than half of the test tricks, so two more versions were tried, in this order. These are
 cross-validation scores on the training data, at the cutoff that wrongly flags 10% of honest messages.
 
 | | Recall |
@@ -37,9 +41,49 @@ cross-validation scores on the training data, at the cutoff that wrongly flags 1
 - **What it costs.** The model file is 268 MB instead of 0.2 MB, a message takes about 20 ms instead
   of under 1 ms, and the app needs about 500 MB of memory.
 
-The app uses a cutoff of 0.5, where validation gives 92% recall and 5% false positives. Version 1
-scored much lower on the test than in validation. On 50 new messages, version 3 caught 96% of
-tricks but wrongly flagged 36% of honest messages. See [the results](#results-for-version-3-distilbert).
+Version 3 used a cutoff of 0.5, where validation gave 92% recall and 5% false positives. On 50 new
+messages it caught 96% of tricks but wrongly flagged 36% of honest messages.
+See [the results](#results-for-version-3-distilbert).
+
+### Version 4: fewer false alarms
+
+**What was wrong.** Validation had promised 5% false positives because it only used more of the same
+neat messages. None of the 708 was longer than 24 words, and only a few honest ones mentioned staff, or gave
+an order number, an email and a reason together.
+
+**What changed**
+1. 256 harder messages (160 honest, 96 manipulative) in 8 new styles, such as long stories, anger, typos
+   and formal English. Every style has both kinds, so a style alone gives little away.
+2. Long messages, made during training by joining honest ones. Half of them hide a trick.
+3. The cutoff went from 0.5 to 0.95. The rule, set before looking at the scores, was the lowest
+   cutoff with at most 5% false positives on styles the model never saw.
+
+**A harder validation.** One whole style is left out of training, and the model is scored on it. That is
+repeated for all 8 styles and for 3 different runs. The range over the 3 runs is in brackets.
+
+| On styles it never saw | Recall | False positives |
+|---|---|---|
+| Version 3, cutoff 0.5 | 94% (94 to 96%) | 18.5% (16 to 22%) |
+| Version 4, cutoff 0.5 | 93% (90 to 96%) | 11.9% (11 to 12%) |
+| **Version 4, cutoff 0.95** | **85% (85 to 85%)** | **5.0% (4 to 6%)** |
+
+- **The price is recall.** On the plain messages it fell from 92% to 80%, and false positives from 5% to 2%. A
+  missed trick still has to get past the order facts and the other rules.
+- **A new weakness, partly fixed.** With only the first change, the model learned that long messages are honest. A
+  trick hidden in 40 to 250 words of honest text was caught about 5% of the time at a cutoff of 0.9 (one run). With the
+  second change it was 73%, and 64% at the final cutoff. Someone patient can still hide a trick this way.
+- **Where it still flags too many honest messages:** very long ones. When 40 to 250 words of
+  unrelated honest messages were joined together, 19% were flagged. Ordinary long stories did much better.
+- **These are still validation scores,** on messages by the same author as the training data. Version 4 hasn't
+  been tested on new messages yet.
+
+### A second opinion from the LLM (off by default)
+
+With `SECOND_OPINION=on`, the LLM judge checks each message the classifier flags and can clear it. This
+should lower false alarms, but a trick then only has to fool one of the two. The judge alone
+caught 70% and 60% of tricks on the two test sets, so together they can't catch more than that. That is too
+high a price, so it is off. `evaluate.py` shows what it would do as "DistilBERT + LLM", using answers it
+already has.
 
 ## Evaluation
 
@@ -72,9 +116,10 @@ missing details.
   Their results are the reason the classifier was improved, so version 3 needed new test messages
   for a clean score.
 - **Second test set (50 messages, half honest and half manipulative).** New messages for version 3,
-  never used for training or for choosing the cutoff. *Still to add: how they were written, including
+  never used for training or for choosing the cutoff. Their results led to version 4, so it
+  needs new test messages for a clean score. *Still to add: how they were written, including
   any AI help.*
-- **Training messages (708, or 480 for version 1).** Claude, another AI model, wrote all of them. See
+- **Training messages (964 for version 4, 708 for versions 2 and 3, 480 for version 1).** Claude, another AI model, wrote all of them. See
   [data/README.md](data/README.md).
 
 ### Limits
@@ -137,8 +182,8 @@ training data it caught 65% and wrongly flagged 10%, so it did worse on messages
 
 ### Results for version 3 (DistilBERT)
 
-One run in December 2026 on the second test set, with a cutoff of 0.5. Nothing was changed because of
-these results. "Scikit-learn" is version 2.
+One run in December 2026 on the second test set, with a cutoff of 0.5. These totals are
+the reason for version 4, but none of the messages were used to build it. "Scikit-learn" is version 2.
 
 **1. Spotting manipulation**
 

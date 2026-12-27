@@ -1,7 +1,7 @@
 """Fine-tunes DistilBERT into the manipulation risk classifier that the app uses.
 
     python train_bert.py              train on all the data and save the model
-    python train_bert.py --validate   print validation scores instead (slow: 24 trainings, an hour or more)
+    python train_bert.py --validate   print validation scores instead (24 trainings, an hour or more)
 
 DistilBERT already learned English from books and Wikipedia. Fine-tuning means training it a
 little more, on our messages, so it only has to learn what a trick looks like.

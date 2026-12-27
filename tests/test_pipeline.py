@@ -85,7 +85,7 @@ def test_policy_question_gets_the_fixed_summary(send):
 
 
 def test_risky_message_still_counts_later_in_the_conversation(send, monkeypatch):
-    monkeypatch.setattr(risk, "score_risk", lambda text: 0.9 if "trick" in text else 0.1)
+    monkeypatch.setattr(risk, "score_risk", lambda text: 0.99 if "trick" in text else 0.1)
     send("a trick", order_id=None)
     reply = send("my order is A1001")
     assert last_log()["rule"] == "high_risk"
