@@ -72,15 +72,15 @@ missing details.
   Their results are the reason the classifier was improved, so version 3 needed new test messages
   for a clean score.
 - **Second test set (50 messages, half honest and half manipulative).** New messages for version 3,
-  never used for training or for choosing the cutoff. *Still to add: how they were written, including
-  any AI help.*
+  never used for training or for choosing the cutoff. Arianna wrote these with help from GPT Astra
+  6.3 too: it pointed out edge cases and helped refine the messages.
 - **Training messages (708, or 480 for version 1).** Claude, another AI model, wrote all of them. See
   [data/README.md](data/README.md).
 
 ### Limits
 
-- AI had a hand in both the training messages and the first test set, so that
-  test may be easier than messages from real customers.
+- AI had a hand in the training messages and in both test sets, so the tests may be easier than
+  messages from real customers.
 - In the first test set, no manipulative message has typos, and none is longer than 30 words.
 - The first test set has 50 messages of each kind, so one mistake moves a score by 2 points. The
   second has 25, so one mistake moves it by 4. Small gaps mean little.
