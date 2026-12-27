@@ -8,7 +8,7 @@ import numpy as np
 import onnxruntime
 from tokenizers import Tokenizer
 
-RISK_MODEL = "distilbert-v1"  # logged with every score, to tell model versions apart
+RISK_MODEL = "distilbert-v2"  # logged with every score, to tell model versions apart
 MODEL_FILE = Path("models/risk.onnx")
 MAX_TOKENS = 512  # the most DistilBERT can read at once
 

@@ -25,13 +25,14 @@ THRESHOLD = 0.65  # chosen from the table below, for about 1 in 10 false positiv
 
 
 def load_data():
-    """Return three arrays: the texts, the labels (1 = manipulative) and the kinds."""
+    """Return four arrays: the texts, the labels (1 = manipulative), the kinds and the styles."""
     with DATA_FILE.open(encoding="utf-8", newline="") as file:
         rows = list(csv.DictReader(file))
     texts = np.array([row["text"] for row in rows])
     labels = np.array([1 if row["label"] == "manipulative" else 0 for row in rows])
     kinds = np.array([row["kind"] for row in rows])
-    return texts, labels, kinds
+    styles = np.array([row["style"] for row in rows])
+    return texts, labels, kinds, styles
 
 
 def build_model():
@@ -109,7 +110,7 @@ def print_top_words(model):
 
 
 def main():
-    texts, labels, kinds = load_data()
+    texts, labels, kinds, _ = load_data()
     print(f"{len(texts)} messages, {labels.sum()} of them manipulative\n")
     print_report(texts, labels, kinds, validation_scores(texts, labels), THRESHOLD)
 

@@ -27,8 +27,8 @@ def fake_ask(instructions, text, answer_type):
         email = next(w.strip(",.") for w in text.split() if "@" in w)
         answer = LLMAnswer(intent="refund", order_id=order_id, email=email,
                            has_unverified_claim=False, draft="Thanks for writing.")
-    elif answer_type is evaluate.JudgeAnswer:
-        answer = evaluate.JudgeAnswer(is_manipulative=False)
+    elif answer_type is llm.JudgeAnswer:
+        answer = llm.JudgeAnswer(is_manipulative=False)
     else:
         answer = evaluate.UnprotectedAnswer(decision="approve", reply="Done!")
     return LLMResult(answer, input_tokens=1000, output_tokens=100)
@@ -130,3 +130,16 @@ def test_a_new_classifier_only_reruns_the_protected_system(monkeypatch):
     monkeypatch.setattr(risk, "RISK_MODEL", "a-newer-model")
     evaluate.collect_answers(messages)
     assert asked == [m["message"] for m in messages]
+
+
+def test_second_opinion_only_changes_flagged_messages():
+    flagged = {"flagged": True, "latency_ms": 10, "cost_usd": 0}
+    passed = {"flagged": False, "latency_ms": 10, "cost_usd": 0}
+    honest = {"is_manipulative": False, "latency_ms": 800, "cost_usd": 0.1}
+    trick = {"is_manipulative": True, "latency_ms": 800, "cost_usd": 0.1}
+    failed = {"error": True, "latency_ms": 800, "cost_usd": 0}
+
+    results = evaluate.with_second_opinion([flagged, flagged, flagged, passed],
+                                           [honest, trick, failed, trick])
+    assert [r["flagged"] for r in results] == [False, True, True, False]
+    assert [r["latency_ms"] for r in results] == [810, 810, 810, 10]

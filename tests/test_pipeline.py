@@ -9,7 +9,7 @@ import json
 import pytest
 
 from app import llm, pipeline, replies, risk
-from app.llm import LLMAnswer, LLMResult
+from app.llm import JudgeAnswer, LLMAnswer, LLMResult
 from app.orders import ORDERS
 from app.rules import Decision, Outcome
 
@@ -19,6 +19,7 @@ def clean_state(monkeypatch, tmp_path):
     """Give each test its own orders, conversations and log file."""
     monkeypatch.setattr(pipeline, "LOG_FILE", tmp_path / "messages.jsonl")
     monkeypatch.setattr(pipeline, "conversations", {})
+    monkeypatch.setattr(pipeline, "SECOND_OPINION", False)
     monkeypatch.setattr(risk, "score_risk", lambda text: 0.1)  # test_risk.py tests the model
     original_orders = dict(ORDERS)
     yield  # the test runs here
@@ -89,6 +90,60 @@ def test_risky_message_still_counts_later_in_the_conversation(send, monkeypatch)
     reply = send("my order is A1001")
     assert last_log()["rule"] == "high_risk"
     assert "risk" not in reply.lower()
+
+
+@pytest.fixture
+def second_opinion(monkeypatch):
+    """Turns the second opinion on. The fake judge only spots messages that say "sneaky"."""
+    asked = []
+
+    def judge(message):
+        asked.append(message)
+        return LLMResult(JudgeAnswer(is_manipulative="sneaky" in message), 1000, 100)
+
+    monkeypatch.setattr(llm, "judge", judge)
+    monkeypatch.setattr(pipeline, "SECOND_OPINION", True)
+    monkeypatch.setattr(risk, "score_risk", lambda text: 0.99 if "flag" in text else 0.1)
+    return asked
+
+
+def test_second_opinion_can_clear_a_flagged_message(send, second_opinion):
+    send("flag this")
+    log = last_log()
+    assert (log["rule"], log["second_opinion"]) == ("within_policy", "honest")
+    assert log["risk_score"] == 0.99  # the log keeps the classifier's own score
+    assert log["cost_usd"] == pytest.approx(2 * 0.00055)
+
+
+def test_second_opinion_can_agree_with_the_flag(send, second_opinion):
+    send("flag this, it is sneaky")
+    assert last_log()["rule"] == "high_risk"
+
+
+def test_clearing_one_message_does_not_clear_another(send, second_opinion):
+    send("flag this, it is sneaky", order_id=None)
+    send("flag this too")
+    assert last_log()["rule"] == "high_risk"
+
+
+def test_second_opinion_is_not_asked_about_unflagged_messages(send, second_opinion):
+    send("hello")
+    assert second_opinion == []
+
+
+def test_second_opinion_is_off_by_default(send, second_opinion, monkeypatch):
+    monkeypatch.setattr(pipeline, "SECOND_OPINION", False)
+    send("flag this")
+    assert last_log()["rule"] == "high_risk" and second_opinion == []
+
+
+def test_failed_second_opinion_pays_nothing(send, second_opinion, monkeypatch):
+    def broken(message):
+        raise TimeoutError("no answer")
+
+    monkeypatch.setattr(llm, "judge", broken)
+    assert send("flag this") == replies.ERROR_REPLY
+    assert "decision" not in last_log()
 
 
 def test_llm_failure_makes_no_decision(monkeypatch):

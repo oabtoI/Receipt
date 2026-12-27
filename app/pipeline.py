@@ -1,6 +1,7 @@
 """Handles one customer message from start to finish."""
 
 import json
+import os
 import time
 from dataclasses import replace
 from datetime import datetime, timezone
@@ -9,9 +10,14 @@ from threading import Lock
 
 from app import llm, replies, risk
 from app.orders import DEMO_TODAY, ORDERS, Order, find_order, is_complete
-from app.rules import Decision, Outcome, RefundRequest, decide
+from app.rules import RISK_THRESHOLD, Decision, Outcome, RefundRequest, decide
 
 LOG_FILE = Path("logs/messages.jsonl")
+
+# If on, the LLM checks each message the classifier flags, and can clear it. That means fewer
+# false alarms, but a trick then only has to fool one of the two. Off unless you set
+# SECOND_OPINION=on, because the LLM misses many tricks (see README.md).
+SECOND_OPINION = os.environ.get("SECOND_OPINION") == "on"
 
 # conversation id -> its messages. Kept in memory, so restarting the app clears them.
 conversations: dict[str, list[dict]] = {}
@@ -51,11 +57,20 @@ def _run_steps(conversation: list[dict], entry: dict) -> str:
 
     # Step 2: score every customer message and keep the highest, so a trick in one
     # message still counts when the order number arrives in the next.
-    risk_score = max(
-        risk.score_risk(turn["text"]) for turn in conversation if turn["role"] == "customer"
-    )
+    messages = [turn["text"] for turn in conversation if turn["role"] == "customer"]
+    scores = [risk.score_risk(message) for message in messages]
+    risk_score = max(scores)
     entry["risk_score"] = risk_score
     entry["risk_model"] = risk.RISK_MODEL
+    judge_cost = 0
+    if SECOND_OPINION and risk_score >= RISK_THRESHOLD:
+        opinions = [llm.judge(m) for m, s in zip(messages, scores) if s >= RISK_THRESHOLD]
+        judge_cost = sum(opinion.cost_usd for opinion in opinions)
+        entry["second_opinion"] = "honest"
+        if any(opinion.answer.is_manipulative for opinion in opinions):
+            entry["second_opinion"] = "manipulative"
+        else:  # every flagged message was cleared, so go by the highest of the other scores
+            risk_score = max([s for s in scores if s < RISK_THRESHOLD], default=0.0)
 
     # Step 3: the LLM extracts the details and drafts a reply.
     llm_start = time.perf_counter()
@@ -65,7 +80,7 @@ def _run_steps(conversation: list[dict], entry: dict) -> str:
     entry["llm_answer"] = answer.model_dump()  # as a dict
     entry["input_tokens"] = result.input_tokens
     entry["output_tokens"] = result.output_tokens
-    entry["cost_usd"] = result.cost_usd
+    entry["cost_usd"] = result.cost_usd + judge_cost
 
     # Step 4: plain code decides, and picks the sentence that states the decision.
     decision = None
