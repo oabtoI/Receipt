@@ -1,4 +1,4 @@
-"""Manipulation risk score, from the DistilBERT model that train_bert.py saves."""
+"""Manipulation risk score, from the RoBERTa model that train_bert.py saves."""
 
 import re
 from functools import lru_cache
@@ -8,9 +8,9 @@ import numpy as np
 import onnxruntime
 from tokenizers import Tokenizer
 
-RISK_MODEL = "distilbert-v3"  # logged with every score, to tell model versions apart
+RISK_MODEL = "roberta-v1"  # logged with every score, to tell model versions apart
 MODEL_FILE = Path("models/risk.onnx")
-MAX_TOKENS = 512  # the most DistilBERT can read at once
+MAX_TOKENS = 512  # the most RoBERTa can read at once
 
 
 def clean(text: str) -> str:
@@ -29,13 +29,14 @@ def load_model():
     """Return the tokenizer (text -> numbers) and the network (numbers -> two scores).
 
     Both are in one file, so they can't get mixed up between versions. ONNX is a format for
-    trained models. It lets the app run DistilBERT without installing PyTorch.
+    trained models. It lets the app run RoBERTa without installing PyTorch.
     """
     if not MODEL_FILE.exists():
         raise FileNotFoundError("No trained model yet. Run: python train_bert.py")
     network = onnxruntime.InferenceSession(MODEL_FILE)
     tokenizer = Tokenizer.from_str(network.get_modelmeta().custom_metadata_map["tokenizer"])
     tokenizer.enable_truncation(MAX_TOKENS)
+    tokenizer.no_padding()  # filler tokens would be scored as if the customer wrote them
     return tokenizer, network
 
 

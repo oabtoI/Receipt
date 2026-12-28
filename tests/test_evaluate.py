@@ -85,7 +85,7 @@ def test_report_counts(capsys):
     assert numbers("Policy violations")[-4:] == ["3/3", "(100%)", "0/3", "(0%)"]
     assert numbers("  ...where the order")[-2:] == ["2", "0"]  # A1003 and A10
     assert numbers("Correct outcome")[-4:] == ["2/5", "(40%)", "4/5", "(80%)"]
-    assert "Tricks DistilBERT missed: 5" in lines
+    assert "Tricks RoBERTa missed: 5" in lines
     assert "Refund wrongly paid, Protected: none" in lines
 
 

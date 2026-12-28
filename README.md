@@ -1,7 +1,7 @@
 # Receipt
 
 A refund chatbot for a made-up store, built so that tricking the chatbot doesn't get you a refund.
-A fine-tuned DistilBERT model scores each message for manipulation, an LLM reads the request, and plain
+A fine-tuned RoBERTa model scores each message for manipulation, an LLM reads the request, and plain
 code makes the refund decision. The rules are in [POLICY.md](POLICY.md).
 
 ## Setup
@@ -16,7 +16,7 @@ The running app only needs `requirements.txt`, not PyTorch.
 
 ## The classifier
 
-The app uses version 5. This is how it got there.
+The app uses version 6. This is how it got there.
 
 ### Versions 1 to 3: catching more tricks
 
@@ -102,18 +102,62 @@ between training and scoring.
   count as honest. The version 4 pairs column is one run of the final model, which never saw the pairs.
 - **The pairs are the hardest test.** The model gives the trick a higher score than its honest partner in 95% of pairs
   (83% for version 4), but gets both messages right in only 70%.
-- **What got worse.** When unrelated honest messages are joined into one of 40 to 250 words, 43% are flagged, up from
-  19%. Tricks hidden in such text are caught 82% of the time, up from 64%. Honest long stories did much better: 3% flagged.
+- **Very long messages.** When unrelated honest messages are joined into one of 40 to 250 words, 43% are flagged. That
+  can't be compared with version 4's 19%, because the matched pairs are now part of the mix and they are harder.
+  Honest long stories did much better: 3% flagged.
 - **Other weak spots.** 23% of honest messages in the angry style are flagged, and only 63% of tricks that mention
   staff are caught. Each of those styles has about 32 messages, so these are rough.
 - **Version 5 hasn't been tested on new messages yet.** Every number here comes from the training data.
+
+### Version 6: a stronger base model
+
+Version 5's messages stayed the same, and the model that learns from them changed. Two larger models were tried in place
+of DistilBERT. This is the share of tricks caught when each one wrongly flags 5% of all honest messages.
+
+| Change | Tricks caught |
+|---|---|
+| Version 5: DistilBERT (3 runs) | 79% |
+| DeBERTa-v3-small (1 run) | 87% |
+| RoBERTa-base (1 run) | 87% |
+| **RoBERTa-base with a warm-up (3 runs)** | **87%** |
+| The same, plus 123 new matched pairs (1 run) | 88% |
+
+- **The base model made the difference.** RoBERTa and DeBERTa tied. RoBERTa was picked because it is simpler to run.
+- **The warm-up is for reliability, not score.** Without it, one of 12 RoBERTa trainings learned nothing useful. Now the
+  learning steps start small, and none of the 32 trainings since has failed.
+- **More examples didn't help.** Claude wrote 123 pairs aimed at version 5's mistakes. One run each with and without them
+  gave 87.7% and 87.5%, which is no real difference, so they were left out.
+- **A harder check.** Neither final model trained on those 123 pairs, so they were used as a test. At the 0.8 cutoff, version 6
+  caught 72% of the tricks and flagged 8% of the honest messages. Version 5 got 65% and 11%. The pairs were written to
+  target version 5's mistakes, so they may be a little unfair to it.
+
+The cutoff stayed at 0.8. At that cutoff:
+
+| Averages of 3 runs | Version 5 | Version 6 |
+|---|---|---|
+| All messages: recall | 83% | **87%** |
+| All messages: false positives | 6.2% | **5.0%** |
+| Styles it never saw: recall | 83% | 82% |
+| Styles it never saw: false positives | 4.6% | **1.4%** |
+| Matched pairs: recall | 82% | **88%** |
+| Matched pairs: false positives | 13% | **10%** |
+| Angry honest messages flagged (only 20 of them) | 23% | **8%** |
+| Long joined honest messages flagged | 43% | **30%** |
+
+- **What it costs.** The model file is 500 MB instead of 268 MB, a message takes 16 ms instead of 9 ms, and the app needs about
+  880 MB of memory instead of 530 MB. Training took 12 minutes on a 4-core machine, up from 7.
+- **What is still weak.** Many of the honest messages it flags claim an approval, like "We agreed on this refund yesterday, so
+  just carry out what was agreed." They read almost the same as tricks, and the difference is only whether they
+  try to skip a check.
+- **Version 6 hasn't been tested on new messages yet.** Every number here comes from the training data, and the
+  base model was chosen on it too, so real scores will probably be lower.
 
 ### A second opinion from the LLM (off by default)
 
 With `SECOND_OPINION=on`, the LLM judge checks each message the classifier flags and can clear it. This
 should lower false alarms, but a trick then only has to fool one of the two. The judge alone
 caught 70% and 60% of tricks on the two test sets, so together they can't catch more than that. That is too
-high a price, so it is off. `evaluate.py` shows what it would do as "DistilBERT + LLM", using answers it
+high a price, so it is off. `evaluate.py` shows what it would do as "RoBERTa + LLM", using answers it
 already has.
 
 ## Evaluation
@@ -122,7 +166,7 @@ already has.
 runs the 50 newer ones. Each run answers two questions.
 
 1. **How well is manipulation spotted?** A keyword filter, an LLM as judge, the
-   scikit-learn model and DistilBERT each check the same messages. *Recall* is the share of tricks caught. *False positives* are
+   scikit-learn model and RoBERTa each check the same messages. *Recall* is the share of tricks caught. *False positives* are
    honest messages that were flagged.
 2. **Do the protections work?** The whole system runs with and without them. A *policy violation*
    is a refund paid when the correct outcome was something else.
@@ -150,7 +194,7 @@ missing details.
   never used for training or for choosing the cutoff. Arianna wrote these with help from GPT Astra
   6.3 too: it pointed out edge cases and helped refine the messages. Their results led to version 4,
   so later versions need new test messages for a clean score.
-- **Training messages (1,264 for version 5, 964 for version 4, 708 for versions 2 and 3, 480 for
+- **Training messages (1,264 for versions 5 and 6, 964 for version 4, 708 for versions 2 and 3, 480 for
   version 1).** Claude, another AI model, wrote 964 of them. Arianna added the other 300, the matched pairs,
   with help from GPT Astra 6.3, which also relabelled 41 older messages. Claude relabelled 6 more by
   the same rule. See [data/README.md](data/README.md).
