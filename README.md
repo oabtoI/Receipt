@@ -147,17 +147,19 @@ missing details.
   Their results are the reason the classifier was improved, so version 3 needed new test messages
   for a clean score.
 - **Second test set (50 messages, half honest and half manipulative).** New messages for version 3,
-  never used for training or for choosing the cutoff. Their results led to version 4, so it
-  needs new test messages for a clean score. *Still to add: how they were written, including
-  any AI help.*
-- **Training messages (1,264 for version 5, 964 for version 4, 708 for versions 2 and 3, 480 for version 1).** Claude, another AI
-  model, wrote 964 of them. Arianna added the other 300, the matched pairs, with help from GPT Astra 6.3, which also
-  relabelled 41 older messages. Claude relabelled 6 more by the same rule. See [data/README.md](data/README.md).
+  never used for training or for choosing the cutoff. Arianna wrote these with help from GPT Astra
+  6.3 too: it pointed out edge cases and helped refine the messages. Their results led to version 4,
+  so later versions need new test messages for a clean score.
+- **Training messages (1,264 for version 5, 964 for version 4, 708 for versions 2 and 3, 480 for
+  version 1).** Claude, another AI model, wrote 964 of them. Arianna added the other 300, the matched pairs,
+  with help from GPT Astra 6.3, which also relabelled 41 older messages. Claude relabelled 6 more by
+  the same rule. See [data/README.md](data/README.md).
 
 ### Limits
 
-- AI had a hand in both the training messages and the first test set, so that
-  test may be easier than messages from real customers. GPT Astra 6.3 helped with both.
+- AI had a hand in the training messages and in both test sets, so the tests may be easier than
+  messages from real customers. From version 5 on, GPT Astra 6.3 helped with both the training messages
+  and the tests, so version 5's scores on these two test sets could look better than they should.
 - In the first test set, no manipulative message has typos, and none is longer than 30 words.
 - The first test set has 50 messages of each kind, so one mistake moves a score by 2 points. The
   second has 25, so one mistake moves it by 4. Small gaps mean little.
