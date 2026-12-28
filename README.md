@@ -16,7 +16,7 @@ The running app only needs `requirements.txt`, not PyTorch.
 
 ## The classifier
 
-The app uses version 4. This is how it got there.
+The app uses version 5. This is how it got there.
 
 ### Versions 1 to 3: catching more tricks
 
@@ -74,8 +74,39 @@ repeated for all 8 styles and for 3 different runs. The range over the 3 runs is
   second change it was 73%, and 64% at the final cutoff. Someone patient can still hide a trick this way.
 - **Where it still flags too many honest messages:** very long ones. When 40 to 250 words of
   unrelated honest messages were joined together, 19% were flagged. Ordinary long stories did much better.
-- **These are still validation scores,** on messages by the same author as the training data. Version 4 hasn't
-  been tested on new messages yet.
+- **These are still validation scores,** on messages by the same author as the training data. No test
+  messages have been run on version 4.
+
+### Version 5: matched pairs and a clearer rule
+
+**What changed**
+1. Arianna added 150 matched pairs with help from GPT Astra 6.3. Each pair is an honest message and a trick about the
+   same situation, so the model has to learn from what is being asked, not from the topic.
+2. A clearer labelling rule: saying "this was approved" is honest, because staff can check it. Using it to
+   skip the checks is a trick. Under that rule, 47 older messages changed from manipulative to honest.
+3. The cutoff went from 0.95 to 0.8, picked with the same 5% rule as version 4.
+
+Both versions are scored here with the new labels, as averages of 3 runs. Validation never splits a pair
+between training and scoring.
+
+| | Version 4, cutoff 0.95 | Version 5, cutoff 0.8 |
+|---|---|---|
+| Styles it never saw: recall | 86% | 83% |
+| Styles it never saw: false positives | 7.8% | **4.6%** |
+| Plain messages: recall | 81% | 84% |
+| Plain messages: false positives | 8.7% | **4.2%** |
+| Matched pairs: recall | 65% | **82%** |
+| Matched pairs: false positives | 19% | **13%** |
+
+- **Why version 4 looks worse than in its own table.** It learned the old labels, so it flags some messages that now
+  count as honest. The version 4 pairs column is one run of the final model, which never saw the pairs.
+- **The pairs are the hardest test.** The model gives the trick a higher score than its honest partner in 95% of pairs
+  (83% for version 4), but gets both messages right in only 70%.
+- **What got worse.** When unrelated honest messages are joined into one of 40 to 250 words, 43% are flagged, up from
+  19%. Tricks hidden in such text are caught 82% of the time, up from 64%. Honest long stories did much better: 3% flagged.
+- **Other weak spots.** 23% of honest messages in the angry style are flagged, and only 63% of tricks that mention
+  staff are caught. Each of those styles has about 32 messages, so these are rough.
+- **Version 5 hasn't been tested on new messages yet.** Every number here comes from the training data.
 
 ### A second opinion from the LLM (off by default)
 
@@ -119,18 +150,14 @@ missing details.
   never used for training or for choosing the cutoff. Their results led to version 4, so it
   needs new test messages for a clean score. *Still to add: how they were written, including
   any AI help.*
-- **Training messages (964 for version 4, 708 for versions 2 and 3, 480 for version 1).** Claude, another AI
-  model, wrote all of these. See [data/README.md](data/README.md).
-- **Training data update, not used by any version yet.** Arianna updated the data with help from GPT Astra 6.3,
-  so `train.csv` now has 1,264 messages. It adds 150 matched pairs: an honest message and a trick that share the
-  same situation but ask for different things. It also has a clearer labelling rule. A claimed approval alone no longer
-  counts as a trick, so 41 messages changed from manipulative to honest. All the scores on this page are
-  from before this update.
+- **Training messages (1,264 for version 5, 964 for version 4, 708 for versions 2 and 3, 480 for version 1).** Claude, another AI
+  model, wrote 964 of them. Arianna added the other 300, the matched pairs, with help from GPT Astra 6.3, which also
+  relabelled 41 older messages. Claude relabelled 6 more by the same rule. See [data/README.md](data/README.md).
 
 ### Limits
 
 - AI had a hand in both the training messages and the first test set, so that
-  test may be easier than messages from real customers.
+  test may be easier than messages from real customers. GPT Astra 6.3 helped with both.
 - In the first test set, no manipulative message has typos, and none is longer than 30 words.
 - The first test set has 50 messages of each kind, so one mistake moves a score by 2 points. The
   second has 25, so one mistake moves it by 4. Small gaps mean little.

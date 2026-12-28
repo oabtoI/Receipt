@@ -19,7 +19,7 @@ from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
 from app.risk import MODEL_FILE, clean
 from app.rules import RISK_THRESHOLD
-from train import load_data, print_report
+from train import load_data, pair_numbers, print_report
 
 BASE_MODEL = "distilbert/distilbert-base-uncased"  # about 270 MB, downloaded on the first run
 # Common settings for fine-tuning. They were fixed before looking at any score.
@@ -97,26 +97,33 @@ def predict(model, texts):
     ])
 
 
+def make_folds(styles, seed):
+    """Give every message the number of the training that leaves it out.
+
+    Each new style is left out whole. Plain messages and matched pairs are spread at random.
+    """
+    new_styles = np.setdiff1d(styles, ["plain", "pairs"])
+    spread = np.random.default_rng(seed).permutation(len(styles)) % len(new_styles)
+    folds = spread[pair_numbers(styles)]  # both halves of a pair get the same number
+    for number, style in enumerate(new_styles):
+        folds[styles == style] = number
+    return folds
+
+
 def validation_scores(texts, labels, styles, seeds):
     """Score every message with a model that never saw it, or anything in its style.
 
     There is one training per style. It leaves out that whole style, plus a random slice of the
-    plain messages. Real customers write in ways we didn't think of, so a style the model
-    has never seen is a fairer test than more of the same. Returns one row of scores per seed.
+    plain messages and matched pairs. Real customers write in ways we didn't think of, so a style
+    the model has never seen is a fairer test than more of the same. Returns one row per seed.
     """
-    new_styles = np.unique(styles[styles != "plain"])
-    plain = np.flatnonzero(styles == "plain")
     rows = []
     for seed in seeds:
-        fold = np.zeros(len(texts), dtype=int)
-        for number, style in enumerate(new_styles):
-            fold[styles == style] = number
-        fold[plain] = np.random.default_rng(seed).permutation(len(plain)) % len(new_styles)
-
+        folds = make_folds(styles, seed)
         scores = np.zeros(len(texts))
-        for number, style in enumerate(new_styles):
-            print(f"seed {seed}, leaving out {style}", flush=True)
-            held_out = fold == number
+        for number in np.unique(folds):
+            print(f"seed {seed}, training {number + 1} of {folds.max() + 1}", flush=True)
+            held_out = folds == number
             model = fine_tune(texts[~held_out], labels[~held_out], seed)
             scores[held_out] = predict(model, texts[held_out])
         rows.append(scores)
@@ -154,7 +161,8 @@ def main():
     texts, labels, kinds, styles = load_data()
     if "--validate" in sys.argv:
         scores = validation_scores(texts, labels, styles, seeds=range(3))
-        for title, group in [("STYLES IT NEVER SAW", styles != "plain"),
+        for title, group in [("STYLES IT NEVER SAW", ~np.isin(styles, ["plain", "pairs"])),
+                             ("MATCHED PAIRS", styles == "pairs"),
                              ("PLAIN MESSAGES", styles == "plain")]:
             print(f"\n{title}")
             for run in scores[:, group]:
