@@ -14,7 +14,7 @@ import joblib
 import numpy as np
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
-from sklearn.model_selection import StratifiedKFold, cross_val_predict
+from sklearn.model_selection import StratifiedGroupKFold, cross_val_predict
 from sklearn.pipeline import make_pipeline, make_union
 
 from app.risk import clean
@@ -25,13 +25,25 @@ THRESHOLD = 0.65  # chosen from the table below, for about 1 in 10 false positiv
 
 
 def load_data():
-    """Return three arrays: the texts, the labels (1 = manipulative) and the kinds."""
+    """Return four arrays: the texts, the labels (1 = manipulative), the kinds and the styles."""
     with DATA_FILE.open(encoding="utf-8", newline="") as file:
         rows = list(csv.DictReader(file))
     texts = np.array([row["text"] for row in rows])
     labels = np.array([1 if row["label"] == "manipulative" else 0 for row in rows])
     kinds = np.array([row["kind"] for row in rows])
-    return texts, labels, kinds
+    styles = np.array([row["style"] for row in rows])
+    return texts, labels, kinds, styles
+
+
+def pair_numbers(styles):
+    """Number the messages, giving both halves of a matched pair the same number.
+
+    The halves share most of their words, so validation must keep them on the same side.
+    """
+    numbers = np.arange(len(styles))
+    pairs = np.flatnonzero(styles == "pairs")  # the halves are next to each other in the file
+    numbers[pairs[1::2]] = pairs[::2]
+    return numbers
 
 
 def build_model():
@@ -57,7 +69,7 @@ def build_model():
     )
 
 
-def validation_scores(texts, labels):
+def validation_scores(texts, labels, styles):
     """5-fold cross-validation: score each message with a model that never saw it.
 
     Split the data into 5 parts, train on 4, score the 5th, and repeat for each part.
@@ -65,8 +77,9 @@ def validation_scores(texts, labels):
     """
     rows = []
     for seed in range(10):
-        folds = StratifiedKFold(n_splits=5, shuffle=True, random_state=seed)
-        both = cross_val_predict(build_model(), texts, labels, cv=folds, method="predict_proba")
+        folds = StratifiedGroupKFold(n_splits=5, shuffle=True, random_state=seed)
+        both = cross_val_predict(build_model(), texts, labels, cv=folds,
+                                 groups=pair_numbers(styles), method="predict_proba")
         rows.append(both[:, 1])  # keep only P(manipulative)
     return np.array(rows)
 
@@ -109,9 +122,9 @@ def print_top_words(model):
 
 
 def main():
-    texts, labels, kinds = load_data()
+    texts, labels, kinds, styles = load_data()
     print(f"{len(texts)} messages, {labels.sum()} of them manipulative\n")
-    print_report(texts, labels, kinds, validation_scores(texts, labels), THRESHOLD)
+    print_report(texts, labels, kinds, validation_scores(texts, labels, styles), THRESHOLD)
 
     # Validation is done, so the model we keep can learn from every message.
     model = build_model().fit(texts, labels)

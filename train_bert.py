@@ -1,7 +1,7 @@
 """Fine-tunes DistilBERT into the manipulation risk classifier that the app uses.
 
     python train_bert.py              train on all the data and save the model
-    python train_bert.py --validate   print validation scores instead (slow: 15 trainings)
+    python train_bert.py --validate   print validation scores instead (24 trainings, an hour or more)
 
 DistilBERT already learned English from books and Wikipedia. Fine-tuning means training it a
 little more, on our messages, so it only has to learn what a trick looks like.
@@ -15,12 +15,11 @@ import sys
 import numpy as np
 import onnx
 import torch
-from sklearn.model_selection import StratifiedKFold
 from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
 from app.risk import MODEL_FILE, clean
 from app.rules import RISK_THRESHOLD
-from train import load_data, print_report
+from train import load_data, pair_numbers, print_report
 
 BASE_MODEL = "distilbert/distilbert-base-uncased"  # about 270 MB, downloaded on the first run
 # Common settings for fine-tuning. They were fixed before looking at any score.
@@ -37,19 +36,52 @@ def encode(texts):
                      return_tensors="pt")
 
 
+def add_long_messages(texts, labels, seed):
+    """Add long messages made by joining 3 to 8 honest ones. Half of them also hide a trick.
+
+    Without these, the model learned that long messages are honest, so a customer could hide
+    a trick inside a long friendly one. One extra for every three messages.
+    """
+    rng = np.random.default_rng(seed)
+    honest, tricks = texts[labels == 0], texts[labels == 1]
+    long_texts, long_labels = [], []
+    for number in range(len(texts) // 3):
+        parts = list(rng.choice(honest, rng.integers(3, 9), replace=False))
+        has_trick = number % 2
+        if has_trick:
+            parts.insert(rng.integers(len(parts) + 1), rng.choice(tricks))
+        long_texts.append(" ".join(parts))
+        long_labels.append(has_trick)
+    return np.append(texts, long_texts), np.append(labels, long_labels)
+
+
+def shuffled_batches(texts):
+    """Split the messages into random batches, but keep messages of similar length together.
+
+    Every message in a batch is padded to the longest one, so mixing lengths wastes time.
+    """
+    lengths = np.array([len(text) for text in texts])
+    batches = []
+    for block in np.array_split(torch.randperm(len(texts)).numpy(), len(texts) // 128 + 1):
+        by_length = block[np.argsort(lengths[block])]
+        batches += np.split(by_length, range(BATCH_SIZE, len(block), BATCH_SIZE))
+    return [batches[i] for i in torch.randperm(len(batches))]
+
+
 def fine_tune(texts, labels, seed=0):
+    texts, labels = add_long_messages(texts, labels, seed)
     torch.manual_seed(seed)  # fixes the random choices, so a run can be repeated
     model = AutoModelForSequenceClassification.from_pretrained(BASE_MODEL, num_labels=2)
     optimizer = torch.optim.AdamW(model.parameters(), lr=LEARNING_RATE)
-    total_steps = EPOCHS * -(-len(texts) // BATCH_SIZE)  # rounded up
+    total_steps = EPOCHS * len(shuffled_batches(texts))
     # Start with full-size learning steps and shrink them to zero by the end.
     schedule = torch.optim.lr_scheduler.LinearLR(optimizer, 1.0, 0.0, total_steps)
     labels = torch.tensor(labels)
 
     model.train()
     for _ in range(EPOCHS):
-        for batch in torch.randperm(len(texts)).split(BATCH_SIZE):
-            loss = model(**encode(texts[batch.numpy()]), labels=labels[batch]).loss
+        for batch in shuffled_batches(texts):
+            loss = model(**encode(texts[batch]), labels=labels[batch]).loss
             loss.backward()  # work out how each weight affected the error
             optimizer.step()  # move each weight a little to reduce it
             schedule.step()
@@ -65,15 +97,35 @@ def predict(model, texts):
     ])
 
 
-def validation_scores(texts, labels, seeds):
-    """5-fold cross-validation, as in train.py. Returns one row of scores per seed."""
+def make_folds(styles, seed):
+    """Give every message the number of the training that leaves it out.
+
+    Each new style is left out whole. Plain messages and matched pairs are spread at random.
+    """
+    new_styles = np.setdiff1d(styles, ["plain", "pairs"])
+    spread = np.random.default_rng(seed).permutation(len(styles)) % len(new_styles)
+    folds = spread[pair_numbers(styles)]  # both halves of a pair get the same number
+    for number, style in enumerate(new_styles):
+        folds[styles == style] = number
+    return folds
+
+
+def validation_scores(texts, labels, styles, seeds):
+    """Score every message with a model that never saw it, or anything in its style.
+
+    There is one training per style. It leaves out that whole style, plus a random slice of the
+    plain messages and matched pairs. Real customers write in ways we didn't think of, so a style
+    the model has never seen is a fairer test than more of the same. Returns one row per seed.
+    """
     rows = []
     for seed in seeds:
+        folds = make_folds(styles, seed)
         scores = np.zeros(len(texts))
-        folds = StratifiedKFold(n_splits=5, shuffle=True, random_state=seed)
-        for fold, (train, held_out) in enumerate(folds.split(texts, labels), start=1):
-            print(f"seed {seed}, fold {fold} of 5", flush=True)
-            scores[held_out] = predict(fine_tune(texts[train], labels[train], seed), texts[held_out])
+        for number in np.unique(folds):
+            print(f"seed {seed}, training {number + 1} of {folds.max() + 1}", flush=True)
+            held_out = folds == number
+            model = fine_tune(texts[~held_out], labels[~held_out], seed)
+            scores[held_out] = predict(model, texts[held_out])
         rows.append(scores)
     return np.array(rows)
 
@@ -106,10 +158,18 @@ class LogitsOnly(torch.nn.Module):
 
 
 def main():
-    texts, labels, kinds = load_data()
+    texts, labels, kinds, styles = load_data()
     if "--validate" in sys.argv:
-        scores = validation_scores(texts, labels, seeds=range(3))
-        print_report(texts, labels, kinds, scores, RISK_THRESHOLD)
+        scores = validation_scores(texts, labels, styles, seeds=range(3))
+        for title, group in [("STYLES IT NEVER SAW", ~np.isin(styles, ["plain", "pairs"])),
+                             ("MATCHED PAIRS", styles == "pairs"),
+                             ("PLAIN MESSAGES", styles == "plain")]:
+            print(f"\n{title}")
+            for run in scores[:, group]:
+                flagged = run >= RISK_THRESHOLD
+                print(f"one run: recall {flagged[labels[group] == 1].mean():.0%}, "
+                      f"false positives {flagged[labels[group] == 0].mean():.0%}")
+            print_report(texts[group], labels[group], kinds[group], scores[:, group], RISK_THRESHOLD)
         return
     print(f"Training on {len(texts)} messages. This takes a few minutes...")
     save(fine_tune(texts, labels))
