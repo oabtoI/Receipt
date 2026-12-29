@@ -1,6 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "buildCommand": "python download_model.py",
+  "buildCommand": "uv run --no-project --with onnx==1.24.0 python download_model.py",
   "git": {
     "deploymentEnabled": {
       "*": false,
