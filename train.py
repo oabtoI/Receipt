@@ -1,6 +1,6 @@
 """Trains the scikit-learn classifier. Run it with: python train.py
 
-The app uses DistilBERT (train_bert.py). This simpler model is kept so evaluate.py can
+The app uses RoBERTa (train_bert.py). This simpler model is kept so evaluate.py can
 show what the bigger one adds.
 
 The numbers it prints are validation scores on the training data. They are for building

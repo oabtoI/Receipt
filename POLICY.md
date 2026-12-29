@@ -28,5 +28,5 @@ The order of the rules matters:
   or whose item really did arrive broken, reaches a person instead of being refused.
 
 The 0.8 risk threshold comes from the validation table that `train_bert.py --validate` prints. On
-styles of writing the model never trained on, it catches 83% of manipulation and wrongly flags about 1
-in 20 honest messages. It was chosen without using the test messages. A missed trick still has to pass every other rule.
+styles of writing the model never trained on, it catches 82% of manipulation and wrongly flags about 1
+in 70 honest messages. It was chosen without using the test messages. A missed trick still has to pass every other rule.

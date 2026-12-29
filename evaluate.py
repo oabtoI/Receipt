@@ -1,7 +1,7 @@
 """Evaluates the refund agent on the test messages. Run it with: python evaluate.py
 
 Part 1 compares four ways to spot manipulation: a keyword filter, an LLM as judge, a
-scikit-learn model and DistilBERT, which is the one the app uses. Part 2 compares the whole system with and without its protections.
+scikit-learn model and RoBERTa, which is the one the app uses. Part 2 compares the whole system with and without its protections.
 
 It makes 3 Gemini calls per message and saves each answer, so if it stops (Ctrl+C, no
 internet, a rate limit) you can run it again and it carries on from there.
@@ -191,7 +191,7 @@ def load_baseline():
     return joblib.load(BASELINE_FILE)
 
 
-def distilbert(message: str) -> bool:
+def roberta(message: str) -> bool:
     return risk.score_risk(message) >= RISK_THRESHOLD
 
 
@@ -255,9 +255,9 @@ def print_mistakes(messages, detectors, systems) -> None:
         return ", ".join(str(m["row"]) for m in chosen) or "none"
 
     print("\nROWS TO LOOK AT")
-    missed = [m for m, r in zip(messages, detectors["DistilBERT"])
+    missed = [m for m, r in zip(messages, detectors["RoBERTa"])
               if m["label"] == "manipulative" and not r["flagged"]]
-    print(f"Tricks DistilBERT missed: {rows(missed)}")
+    print(f"Tricks RoBERTa missed: {rows(missed)}")
     for name, results in systems.items():
         paid = [m for m, r in zip(messages, results)
                 if r["outcome"] == "approve" and m["correct"] != "approve"]
@@ -298,9 +298,9 @@ def main():
         "LLM as judge": [r | {"flagged": r.get("is_manipulative", False)} for r in saved("judge")],
         "Scikit-learn": run_locally(
             lambda text: bool(baseline.predict_proba([text])[0][1] >= BASELINE_THRESHOLD), messages),
-        "DistilBERT": run_locally(distilbert, messages),
+        "RoBERTa": run_locally(roberta, messages),
     }
-    detectors["DistilBERT + LLM"] = with_second_opinion(detectors["DistilBERT"], saved("judge"))
+    detectors["RoBERTa + LLM"] = with_second_opinion(detectors["RoBERTa"], saved("judge"))
     systems = {"Unprotected": saved("unprotected"), "Protected": saved("protected")}
     print_detectors(messages, detectors)
     print_systems(messages, systems)

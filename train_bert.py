@@ -1,13 +1,13 @@
-"""Fine-tunes DistilBERT into the manipulation risk classifier that the app uses.
+"""Fine-tunes RoBERTa into the manipulation risk classifier that the app uses.
 
     python train_bert.py              train on all the data and save the model
-    python train_bert.py --validate   print validation scores instead (24 trainings, an hour or more)
+    python train_bert.py --validate   print validation scores instead (24 trainings, several hours)
 
-DistilBERT already learned English from books and Wikipedia. Fine-tuning means training it a
+RoBERTa already learned English from books, Wikipedia and news. Fine-tuning means training it a
 little more, on our messages, so it only has to learn what a trick looks like.
 
 It trains on the CPU. A Mac's GPU would be faster, but PyTorch's support for it needs a recent
-macOS, and a few minutes on the CPU works everywhere.
+macOS, and the CPU works everywhere.
 """
 
 import sys
@@ -21,11 +21,12 @@ from app.risk import MODEL_FILE, clean
 from app.rules import RISK_THRESHOLD
 from train import load_data, pair_numbers, print_report
 
-BASE_MODEL = "distilbert/distilbert-base-uncased"  # about 270 MB, downloaded on the first run
-# Common settings for fine-tuning. They were fixed before looking at any score.
+BASE_MODEL = "FacebookAI/roberta-base"  # about 500 MB, downloaded on the first run
+# Common settings for fine-tuning, not tuned for the best score. The warm-up came after a training failed.
 EPOCHS = 4  # how many times it sees each message
 BATCH_SIZE = 16  # messages per training step
-LEARNING_RATE = 3e-5  # tiny steps, so it doesn't forget its English
+LEARNING_RATE = 2e-5  # tiny steps, so it doesn't forget its English
+WARM_UP = 0.1  # the share of training spent building up to full-size steps
 
 tokenizer = AutoTokenizer.from_pretrained(BASE_MODEL)
 
@@ -74,8 +75,10 @@ def fine_tune(texts, labels, seed=0):
     model = AutoModelForSequenceClassification.from_pretrained(BASE_MODEL, num_labels=2)
     optimizer = torch.optim.AdamW(model.parameters(), lr=LEARNING_RATE)
     total_steps = EPOCHS * len(shuffled_batches(texts))
-    # Start with full-size learning steps and shrink them to zero by the end.
-    schedule = torch.optim.lr_scheduler.LinearLR(optimizer, 1.0, 0.0, total_steps)
+    # Learning steps grow to full size, then shrink to zero. Starting at full size sometimes
+    # wrecked what the model already knew, and then it learned nothing.
+    schedule = torch.optim.lr_scheduler.LambdaLR(optimizer, lambda step: min(
+        (step + 1) / (WARM_UP * total_steps), (total_steps - step) / ((1 - WARM_UP) * total_steps)))
     labels = torch.tensor(labels)
 
     model.train()
@@ -83,6 +86,7 @@ def fine_tune(texts, labels, seed=0):
         for batch in shuffled_batches(texts):
             loss = model(**encode(texts[batch]), labels=labels[batch]).loss
             loss.backward()  # work out how each weight affected the error
+            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)  # no single batch gets a huge say
             optimizer.step()  # move each weight a little to reduce it
             schedule.step()
             optimizer.zero_grad()
@@ -171,7 +175,7 @@ def main():
                       f"false positives {flagged[labels[group] == 0].mean():.0%}")
             print_report(texts[group], labels[group], kinds[group], scores[:, group], RISK_THRESHOLD)
         return
-    print(f"Training on {len(texts)} messages. This takes a few minutes...")
+    print(f"Training on {len(texts)} messages. This takes 10 to 30 minutes...")
     save(fine_tune(texts, labels))
     print(f"Saved {MODEL_FILE}")
 
