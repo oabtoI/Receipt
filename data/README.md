@@ -20,7 +20,7 @@ to this project, there is no third-party licence to follow.
 - It is small, English only, and roughly half manipulative. In a real store far fewer messages would be.
 - Records 481–708 were added after version 1 did badly on the test. They target the kinds that
   were weakest in validation, not the test messages, which Claude didn't read. Claude had seen the
-  one mistake described in the main README, and wrote no messages about that trick.
+  one mistake described in RESULTS.md, and wrote no messages about that trick.
 - The 256 messages in other styles were added after version 3 flagged too many honest test messages. Claude
   saw only the total scores and row numbers, not the messages.
 - 160 of the first 480 were added after the first validation run, partly because plain policy

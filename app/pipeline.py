@@ -17,7 +17,7 @@ LOG_FILE = Path("logs/messages.jsonl")
 
 # If on, the LLM checks each message the classifier flags, and can clear it. That means fewer
 # false alarms, but a trick then only has to fool one of the two. Off unless you set
-# SECOND_OPINION=on, because the LLM misses many tricks (see README.md).
+# SECOND_OPINION=on, because the LLM misses many tricks (see RESULTS.md).
 SECOND_OPINION = os.environ.get("SECOND_OPINION") == "on"
 
 # conversation id -> its messages. Kept in memory, so restarting the app clears them.
