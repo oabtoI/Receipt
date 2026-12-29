@@ -1,4 +1,4 @@
-# Receipt
+# By the Book
 
 A refund chatbot for a made-up store, built so that tricking the chatbot doesn't get you a refund.
 A fine-tuned RoBERTa model scores each message for manipulation, an LLM reads the request, and plain
@@ -12,7 +12,22 @@ python train_bert.py                    # trains the classifier and saves models
 python train.py                         # trains the scikit-learn model it is compared with
 ```
 
-The running app only needs `requirements.txt`, not PyTorch.
+The running app only needs `requirements.txt`, not PyTorch. To start it, with your own Gemini key:
+
+```
+export GEMINI_API_KEY=your-key
+uvicorn app.main:app
+```
+
+Then open http://127.0.0.1:8000.
+
+- **`/`** is the landing page.
+- **`/chat`** is what a customer sees. The side panel has made-up orders and tricks to try. An approved order stays
+  refunded until you restart the app.
+- **`/store`** is what the store sees: every request, its risk score and the rule that decided it. Staff can approve or
+  deny the ones sent to a person, and flag a decision as wrong. Flags are only saved, nothing learns from them yet.
+
+This is a demo, so `/store` has no login, no money moves and no emails are sent. The fonts load from Google Fonts.
 
 ## The classifier
 

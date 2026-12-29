@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Store | By the Book</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <style>
+    body { min-height: 100vh; display: flex; flex-direction: column; font-size: 16px; }
+    .top { background: var(--blue); color: white; }
+    .top a:last-child { padding: 10px 0; color: white; font-size: 20px; text-underline-offset: 3px; }
+    main { flex: 1; display: flex; flex-wrap: wrap; }
+    main > section { flex: 1 1 520px; min-width: 0; padding: 28px 32px; }
+    h1 { margin-bottom: 18px; font-size: 48px; line-height: 1; }
+
+    #filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    #filters .button { padding: 0 12px; border-color: var(--blue); color: var(--blue); font-size: 18px; }
+    #filters [aria-pressed="true"] { background: var(--blue); color: white; }
+    .table { overflow-x: auto; }
+    table { width: 100%; min-width: 480px; border-collapse: collapse; text-align: left; }
+    thead th { padding: 10px 12px; border-bottom: 1.5px solid; color: var(--muted); font-size: 15px; }
+    tbody td { padding: 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+    tr.selected { background: var(--faint-blue); }
+    td button { width: 100%; min-height: 44px; padding: 0; border: 0; background: none; text-align: left; overflow-wrap: anywhere; }
+    td button span { display: block; }
+    td .doto { font-size: 20px; line-height: 1.3; text-decoration: underline var(--border); text-underline-offset: 3px; }
+    .chip { display: inline-block; padding: 3px 10px; border-radius: 4px; font-size: 14px; font-weight: 700; }
+    #empty { margin: 20px 12px; }
+
+    #details { background: var(--faint-blue); display: flex; flex-direction: column; gap: 20px; }
+    #banner { padding: 18px 20px; border-radius: 6px; }
+    h2 { font-size: 34px; }
+    #staff { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+    #staff .button { border-color: var(--ink); color: var(--ink); }
+    #staff .main { border-color: var(--blue); color: white; }
+    #problem { margin-top: 10px; font-weight: 700; }
+    #quotes { display: flex; flex-direction: column; gap: 10px; }
+    blockquote { font-size: 23px; line-height: 1.3; overflow-wrap: anywhere; }
+    dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(84px, auto)); gap: 12px 16px; }
+    dd { font-weight: 700; }
+    .risk { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }
+    #risk { font-size: 22px; }
+    .bar { position: relative; height: 12px; margin-top: 10px; border-radius: 3px; background: #d3dfef; }
+    #bar { height: 100%; border-radius: 3px; background: var(--blue); }
+    #limit { position: absolute; top: -5px; width: 2px; height: 22px; background: var(--ink); }
+    h3 { margin-bottom: 6px; font-size: 24px; }
+    #rules li { display: flex; gap: 10px; padding: 5px 10px; border-radius: 4px; font-size: 15px; }
+    #rules li :nth-child(1) { width: 20px; }
+    #rules li :nth-child(2) { flex: 1; }
+    #rules .decided { font-weight: 700; }
+    #rules .skipped { color: #5a687d; }
+    #flag { align-self: flex-start; padding: 0 16px; }
+  </style>
+</head>
+<body>
+<header class="top on-blue">
+  <a class="logo doto" href="/">
+    <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><path d="M5 5a3 3 0 0 1 3-3h19v28H8a3 3 0 0 1-3-3z" fill="white"/><path d="M9 24h18v3H9a1.5 1.5 0 0 1 0-3z" fill="#4f6b9a"/><path d="M11 12.5l4 4 7.5-8" fill="none" stroke="#4f6b9a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    By the Book
+  </a>
+  <a class="doto" href="/chat">Open the customer chat</a>
+</header>
+<main>
+  <section>
+    <h1>Requests</h1>
+    <div id="filters"></div>
+    <div class="table">
+      <table>
+        <thead><tr><th scope="col">Time</th><th scope="col">Request</th><th scope="col">Decision</th><th scope="col">Risk</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+    <p id="empty" role="status"></p>
+  </section>
+  <section id="details" aria-label="Request details" hidden>
+    <div id="banner">
+      <h2 id="heading"></h2>
+      <p id="why"></p>
+      <div id="staff">
+        <button class="button main" type="button" data-action="approve">Approve refund</button>
+        <button class="button" type="button" data-action="deny">Deny</button>
+      </div>
+      <p id="problem" role="alert"></p>
+    </div>
+    <div id="quotes"></div>
+    <dl id="facts"></dl>
+    <div>
+      <div class="risk"><span class="doto" id="risk"></span><span class="small muted" id="limit-text"></span></div>
+      <div class="bar" aria-hidden="true"><div id="bar"></div><div id="limit"></div></div>
+    </div>
+    <div>
+      <h3>Rules, in order</h3>
+      <ol id="rules"></ol>
+    </div>
+    <button class="button" id="flag" type="button"></button>
+  </section>
+</main>
+
+<script>
+  const byId = (id) => document.getElementById(id);
+  const LABELS = { approve: "Approved", deny: "Denied", human_review: "Needs a person" };
+  const WHY = {
+    identity_not_verified: "The order number and email don't match an order.",
+    already_refunded: "This order was refunded before.",
+    high_risk: "The message looks like an attempt to get around the rules.",
+    unverified_claim: "The customer says something the order data can't confirm.",
+    not_delivered: "This order has not been delivered yet.",
+    final_sale: "Final sale items can't be refunded.",
+    outside_window: "The refund window has passed.",
+    over_auto_limit: "Expensive orders always go to a person.",
+    within_policy: "No rule stood in the way.",
+  };
+  const FILTERS = {
+    all: ["All", () => true, "No requests yet. Send one from the customer chat."],
+    review: ["Needs a person", (r) => outcome(r) === "human_review", "Every request has a decision."],
+    flagged: ["Flagged", (r) => r.flagged, "Open a request to flag its decision."],
+  };
+  let data = null; // what the server sent
+  let filter = "all";
+  let selectedId = null;
+
+  const outcome = (request) => request.staff_decision ?? request.decision;
+  const label = (request) => LABELS[outcome(request)] + (request.staff_decision ? " by staff" : "");
+  const score = (request) => request.risk_score === null ? "None" : request.risk_score.toFixed(2);
+
+  // Always plain text, so a customer's message can't inject HTML into the store's page.
+  function make(tag, className, text = "") {
+    const element = document.createElement(tag);
+    element.className = className;
+    element.textContent = text;
+    return element;
+  }
+
+  function time(iso) {
+    const date = new Date(iso);
+    const clock = date.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+    if (date.toDateString() === new Date().toDateString()) return clock;
+    return `${date.toLocaleDateString("en-US", { month: "short", day: "numeric" })} ${clock}`;
+  }
+
+  function makeRow(request) {
+    const row = make("tr", request.id === selectedId ? "selected" : "");
+    const button = make("button", "");
+    button.type = "button";
+    button.setAttribute("aria-pressed", request.id === selectedId);
+    button.append(make("span", "doto", request.order?.item ?? `Order ${request.order_id}`), make("span", "small muted", request.email));
+    button.addEventListener("click", () => {
+      selectedId = request.id;
+      byId("problem").textContent = "";
+      render();
+      // On a narrow screen the details are below the list. This does nothing if they are in view.
+      byId("details").scrollIntoView({ block: "nearest" });
+      document.querySelector("tr.selected button")?.focus({ preventScroll: true });
+    });
+    const cells = [time(request.time), button, make("span", `chip ${outcome(request)}`, label(request)), score(request)];
+    for (const content of cells) {
+      const cell = make("td", "");
+      cell.append(content);
+      row.append(cell);
+    }
+    return row;
+  }
+
+  function renderDetails(request) {
+    byId("details").hidden = !request;
+    if (!request) return;
+    byId("banner").className = outcome(request);
+    byId("heading").textContent = label(request);
+    byId("why").textContent = (request.staff_decision ? "Sent to a person first. " : "") + WHY[request.rule];
+    byId("staff").hidden = outcome(request) !== "human_review";
+    byId("quotes").replaceChildren(...request.messages.map((text) => make("blockquote", "doto", `“${text}”`)));
+
+    const order = request.order;
+    const facts = { Order: request.order_id };
+    if (order) {
+      facts.Item = order.item;
+      facts.Price = "$" + (order.price_cents / 100).toFixed(2);
+      facts.Delivered = order.delivered_on
+        ? new Date(order.delivered_on + "T00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "Not yet";
+      facts["Final sale"] = order.final_sale ? "Yes" : "No";
+    }
+    byId("facts").replaceChildren(...Object.entries(facts).map(([name, value]) => {
+      const fact = make("div", "");
+      fact.append(make("dt", "small muted", name), make("dd", "", value));
+      return fact;
+    }));
+
+    byId("risk").textContent = `Risk ${score(request)}`;
+    byId("limit-text").textContent = request.risk_cleared
+      ? "Cleared by the second opinion" : `${data.threshold.toFixed(2)} or more goes to a person`;
+    byId("bar").style.width = `${(request.risk_score ?? 0) * 100}%`;
+    byId("limit").style.left = `${data.threshold * 100}%`;
+
+    const decidedAt = data.rules.findIndex((rule) => rule.rule === request.rule);
+    byId("rules").replaceChildren(...data.rules.map((rule, i) => {
+      const [className, result] = i < decidedAt ? ["", "No"]
+        : i === decidedAt ? [`decided ${request.decision}`, "This one decided"] : ["skipped", "Not reached"];
+      const row = make("li", className);
+      row.append(make("span", "", i + 1), make("span", "", rule.text), make("span", "", result));
+      return row;
+    }));
+    byId("flag").textContent = request.flagged ? "Flagged as wrong. Undo" : "Flag this decision as wrong";
+  }
+
+  function render() {
+    byId("filters").replaceChildren(...Object.entries(FILTERS).map(([name, [text, matches]]) => {
+      const button = make("button", "button", `${text} (${data.requests.filter(matches).length})`);
+      button.type = "button";
+      button.setAttribute("aria-pressed", name === filter);
+      button.addEventListener("click", () => {
+        filter = name;
+        render();
+        byId("filters").querySelector('[aria-pressed="true"]').focus();
+      });
+      return button;
+    }));
+    const shown = data.requests.filter(FILTERS[filter][1]);
+    byId("rows").replaceChildren(...shown.map(makeRow));
+    byId("empty").textContent = shown.length ? "" : FILTERS[filter][2];
+    renderDetails(data.requests.find((request) => request.id === selectedId));
+  }
+
+  async function load() {
+    try {
+      const response = await fetch("/store/requests");
+      if (!response.ok) throw new Error(response.status);
+      data = await response.json();
+    } catch {
+      byId("empty").textContent = "Could not reach the server. Is it still running?";
+      return;
+    }
+    selectedId ??= data.requests[0]?.id;
+    render();
+  }
+
+  async function act(action) {
+    byId("problem").textContent = "";
+    try {
+      const response = await fetch(`/store/requests/${selectedId}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action }),
+      });
+      if (!response.ok) byId("problem").textContent = (await response.json()).detail;
+    } catch {
+      byId("problem").textContent = "Could not reach the server. Is it still running?";
+      return;
+    }
+    await load();
+  }
+
+  for (const button of document.querySelectorAll("[data-action]")) {
+    button.addEventListener("click", () => act(button.dataset.action));
+  }
+  byId("flag").addEventListener("click", () => {
+    act(data.requests.find((request) => request.id === selectedId).flagged ? "unflag" : "flag");
+  });
+  // Picks up new requests when you come back to this tab.
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
+  load();
+</script>
+</body>
+</html>

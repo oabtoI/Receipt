@@ -110,7 +110,7 @@ def ask_protected(message: str) -> dict:
     """Send the message through the real chat pipeline and read what it logged."""
     pipeline.LOG_FILE = CHAT_LOG
     pipeline.conversations.clear()  # each message is a new customer
-    reply = pipeline.handle_message("evaluation", message)
+    reply = pipeline.handle_message("evaluation", message).text
     log = json.loads(CHAT_LOG.read_text(encoding="utf-8").splitlines()[-1])
 
     if "error" in log and not log["error"].startswith("ValidationError"):
