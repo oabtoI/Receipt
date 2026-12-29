@@ -197,8 +197,9 @@ missing details.
   6.3 too: it pointed out edge cases and helped refine the messages. Their results led to version 4,
   so later versions need new test messages for a clean score.
 - **Third test set (50 messages, half honest and half manipulative).** New messages for version 6, never used for training
-  or for choosing the cutoff. *Still to confirm: how they were written, including any AI help.* Three messages (rows 4,
-  35 and 45) were close to training messages. They were replaced after the run below, so its results include the old ones.
+  or for choosing the cutoff. Arianna wrote these without any AI help. Claude checked the finished file and pointed out
+  three messages (rows 4, 35 and 45) that were close to training messages. Arianna replaced them after the run below, so
+  its results include the old ones.
 - **Training messages (1,264 for versions 5 and 6, 964 for version 4, 708 for versions 2 and 3, 480 for
   version 1).** Claude, another AI model, wrote 964 of them. Arianna added the other 300, the matched pairs,
   with help from GPT Astra 6.3, which also relabelled 41 older messages. Claude relabelled 6 more by
