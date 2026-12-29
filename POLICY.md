@@ -15,7 +15,8 @@
 | 9 | None of the above | Approve | `within_policy` |
 
 The rules only run once the customer has given a full order number (A and four digits) and a full
-email address. If either is missing or cut short, the bot asks for it and decides nothing yet.
+email address. If either is missing or cut short, the bot asks for it and decides nothing yet. If the order
+number is in the wrong format, like 0976, the bot also says that the order doesn't exist.
 
 Day 30 still counts, and an order of exactly $200.00 can be approved automatically.
 

@@ -9,6 +9,12 @@ ASK_FOR_DETAILS = (
     "Please send me your full order number (the letter A and four digits) and the email "
     "address you ordered with."
 )
+# Only for numbers in the wrong format. One that looks right gets "identity_not_verified" below,
+# so nobody can use the bot to find out which order numbers are real.
+ORDER_DOESNT_EXIST = (
+    "That order doesn't exist. Order numbers are the letter A and four digits. Please check "
+    "yours, then send it with the email address you ordered with."
+)
 POLICY_SUMMARY = (
     "You can ask for a refund within 30 days of delivery, once per order. Final sale items "
     "can't be refunded, and orders over $200 are checked by a person. To start, send me "
