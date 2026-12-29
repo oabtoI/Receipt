@@ -42,7 +42,7 @@ Tested once on 50 new messages, half honest and half tricks, that were never use
 - **This is a small test.** A perfect score on 50 messages isn't proof, and one wrongly paid refund against none is too small a
   gap to be sure of.
 - **The LLM judge caught one more trick than RoBERTa.** RoBERTa is about 50 times faster and costs nothing per message.
-- **Arianna wrote the test messages without AI help.** Three turned out to be close to training messages. Without them,
+- Three turned out to be close to training messages. Without them,
   RoBERTa caught 22 of 23 tricks and flagged none of 24 honest messages.
 
 [RESULTS.md](RESULTS.md) has the earlier versions, what went wrong with them, and the limits of these tests.
