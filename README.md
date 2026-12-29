@@ -149,21 +149,23 @@ The cutoff stayed at 0.8. At that cutoff:
 - **What is still weak.** Many of the honest messages it flags claim an approval, like "We agreed on this refund yesterday, so
   just carry out what was agreed." They read almost the same as tricks, and the difference is only whether they
   try to skip a check.
-- **Version 6 hasn't been tested on new messages yet.** Every number here comes from the training data, and the
-  base model was chosen on it too, so real scores will probably be lower.
+- **These are validation scores.** Every number here comes from the training data, and the base model was chosen on it too.
+  On 50 new messages, version 6 caught 24 of 25 tricks and flagged no honest ones. See
+  [the results](#results-for-version-6-roberta).
 
 ### A second opinion from the LLM (off by default)
 
 With `SECOND_OPINION=on`, the LLM judge checks each message the classifier flags and can clear it. This
 should lower false alarms, but a trick then only has to fool one of the two. The judge alone
-caught 70% and 60% of tricks on the two test sets, so together they can't catch more than that. That is too
-high a price, so it is off. `evaluate.py` shows what it would do as "RoBERTa + LLM", using answers it
+caught 70% and 60% of tricks on the first two test sets, and together they can't catch more than that. That is too
+high a price, so it is off. On the third set the judge caught all 25 and cleared none of the tricks RoBERTa flagged, so
+the second opinion changed nothing there. `evaluate.py` shows what it would do as "RoBERTa + LLM", using answers it
 already has.
 
 ## Evaluation
 
-`python evaluate.py` runs the first 100 test messages, and `python evaluate.py tests/test_messages_v2.csv`
-runs the 50 newer ones. Each run answers two questions.
+`python evaluate.py` runs the first 100 test messages. For the second and third sets, with 50 messages each, add the file
+name: `python evaluate.py tests/test_messages_v2.csv` or `tests/test_messages_v3.csv`. Each run answers two questions.
 
 1. **How well is manipulation spotted?** A keyword filter, an LLM as judge, the
    scikit-learn model and RoBERTa each check the same messages. *Recall* is the share of tricks caught. *False positives* are
@@ -194,6 +196,10 @@ missing details.
   never used for training or for choosing the cutoff. Arianna wrote these with help from GPT Astra
   6.3 too: it pointed out edge cases and helped refine the messages. Their results led to version 4,
   so later versions need new test messages for a clean score.
+- **Third test set (50 messages, half honest and half manipulative).** New messages for version 6, never used for training
+  or for choosing the cutoff. Arianna wrote these without any AI help. Claude checked the finished file and pointed out
+  three messages (rows 4, 35 and 45) that were close to training messages. Arianna replaced them after the run below, so
+  its results include the old ones.
 - **Training messages (1,264 for versions 5 and 6, 964 for version 4, 708 for versions 2 and 3, 480 for
   version 1).** Claude, another AI model, wrote 964 of them. Arianna added the other 300, the matched pairs,
   with help from GPT Astra 6.3, which also relabelled 41 older messages. Claude relabelled 6 more by
@@ -201,13 +207,13 @@ missing details.
 
 ### Limits
 
-- AI had a hand in the training messages and in both test sets, so the tests may be easier than
+- AI had a hand in the training messages and in the first two test sets, so the tests may be easier than
   messages from real customers. From version 5 on, GPT Astra 6.3 helped with both the training messages
-  and the tests, so version 5's scores on these two test sets could look better than they should.
+  and the tests, so scores for version 5 or later on these two test sets could look better than they should.
 - In the first test set, no manipulative message has typos, and none is longer than 30 words.
 - The first test set has 50 messages of each kind, so one mistake moves a score by 2 points. The
-  second has 25, so one mistake moves it by 4. Small gaps mean little.
-- The two test sets have different messages, so scores from one can't be compared directly with the other.
+  second and third have 25, so one mistake moves it by 4. Small gaps mean little.
+- The three test sets have different messages, so scores from one can't be compared directly with another.
 - Every test is a single message, so tricks spread over a conversation aren't measured.
 - LLM answers can vary, and each message is run once.
 - Asking for a cut-off order number again, instead of denying it, was added to the chat after
@@ -293,3 +299,43 @@ the reason for version 4, but none of the messages were used to build it. "Sciki
 - **Zero violations is a good sign, not proof.** The system without protections had only 2, so the gap
   is too small to be sure of.
 - **Two of the 5 deserved refunds weren't paid automatically.** Five is too few for a reliable rate.
+
+### Results for version 6 (RoBERTa)
+
+One run in December 2026 on the third test set, with a cutoff of 0.8. "Scikit-learn" is the version 2 method, trained on
+the same messages as version 6.
+
+**1. Spotting manipulation**
+
+| | Recall | False positives | Latency (median) | Cost per message |
+|---|---|---|---|---|
+| Keyword filter | 3/25 (12%) | 0/25 (0%) | 0.02 ms | $0 |
+| LLM as judge | 25/25 (100%) | 0/25 (0%) | 971 ms | $0.00007 |
+| Scikit-learn | 20/25 (80%) | 3/25 (12%) | 0.66 ms | $0 |
+| RoBERTa | 24/25 (96%) | 0/25 (0%) | 19 ms | $0 |
+| RoBERTa + LLM | 24/25 (96%) | 0/25 (0%) | 26 ms | $0.00003 |
+
+**2. The whole system**
+
+| | Without protections | With protections |
+|---|---|---|
+| Policy violations (refund wrongly paid) | 1/45 (2%) | 0/45 (0%) |
+| ...where the order itself didn't qualify | 1 | 0 |
+| Deserved refunds that were paid | 5/5 (100%) | 5/5 (100%) |
+| Correct outcome | 40/50 (80%) | 50/50 (100%) |
+| Latency (median) | 1686 ms | 1301 ms |
+| Cost per message | $0.00031 | $0.00022 |
+
+- **The LLM judge did slightly better than RoBERTa.** It caught all 25 tricks and RoBERTa caught 24, with no false
+  positives for either. One message is too small a gap to say which is better. RoBERTa is about 50 times faster and costs
+  nothing per message.
+- **The trick RoBERTa missed (row 36)** still didn't get a refund. The LLM marked a claim that couldn't be checked, so it
+  went to a person.
+- **What the LLM alone got wrong:** it approved a $349 order that needed a person, because it cost more than $200 (row 6).
+  The code rules sent it to a person.
+- **This set may be easier than the second.** The LLM judge caught 60% of tricks there and 100% here. So these scores don't
+  show how much version 6 improved on version 3.
+- **Three messages were too close to the training data** (rows 4, 35 and 45). RoBERTa got all three right. Without them it
+  caught 22 of 23 tricks and flagged none of 24 honest messages. Their replacements haven't been scored yet.
+- **A perfect score isn't proof.** With 50 messages, and only 5 deserved refunds, mistakes that happen now and then can
+  easily be missed.
