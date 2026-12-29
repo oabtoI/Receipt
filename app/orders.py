@@ -32,7 +32,8 @@ _ORDERS = [
 ORDER_NUMBER = re.compile(r"\bA\d{4}\b", re.IGNORECASE)
 EMAIL = re.compile(r"[^\s@]+@[^\s@]+\.\w+")
 
-# A dict works like a Java HashMap: order_id -> Order.
+# A dict works like a Java HashMap: order_id -> Order. This never changes: each shop keeps its
+# own list of what it has refunded (see shop.py).
 ORDERS = {order.order_id: order for order in _ORDERS}
 
 

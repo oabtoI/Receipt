@@ -1,31 +1,20 @@
 """Handles one customer message from start to finish."""
 
-import json
 import os
 import time
 import uuid
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import datetime, timezone
-from pathlib import Path
-from threading import Lock
 
 from app import llm, replies, risk
-from app.orders import DEMO_TODAY, ORDERS, Order, find_order, is_complete
+from app.orders import DEMO_TODAY, Order, is_complete
 from app.rules import RISK_THRESHOLD, Decision, Outcome, RefundRequest, decide
-
-LOG_FILE = Path("logs/messages.jsonl")
+from app.shop import Shop
 
 # If on, the LLM checks each message the classifier flags, and can clear it. That means fewer
 # false alarms, but a trick then only has to fool one of the two. Off unless you set
 # SECOND_OPINION=on, because the LLM misses many tricks (see RESULTS.md).
 SECOND_OPINION = os.environ.get("SECOND_OPINION") == "on"
-
-# conversation id -> its messages. Kept in memory, so restarting the app clears them.
-conversations: dict[str, list[dict]] = {}
-
-# Only one message at a time may check and update an order. Without this, two requests
-# arriving together could both see "not refunded yet" and both be approved.
-orders_lock = Lock()
 
 
 @dataclass(frozen=True)
@@ -37,7 +26,7 @@ class Reply:
     order: dict | None = None  # what the page prints on the decision slip
 
 
-def handle_message(conversation_id: str, message: str) -> Reply:
+def handle_message(shop: Shop, conversation_id: str, message: str) -> Reply:
     """Run the pipeline, log what happened and return the reply for the customer."""
     start = time.perf_counter()
     entry = {
@@ -46,12 +35,12 @@ def handle_message(conversation_id: str, message: str) -> Reply:
         "conversation_id": conversation_id,
         "message": message,
     }
-    history = conversations.get(conversation_id, [])
+    history = shop.conversation(conversation_id)
     conversation = history + [{"role": "customer", "text": message}]
 
     try:
-        reply = _run_steps(conversation, entry)
-        conversations[conversation_id] = conversation + [{"role": "agent", "text": reply.text}]
+        reply = _run_steps(shop, conversation, entry)
+        shop.save_conversation(conversation_id, conversation + [{"role": "agent", "text": reply.text}])
     except Exception as error:  # e.g. Gemini is down: no decision is made, so no refund
         entry["error"] = f"{type(error).__name__}: {error}"
         print("Message failed:", entry["error"])
@@ -59,11 +48,11 @@ def handle_message(conversation_id: str, message: str) -> Reply:
 
     entry["reply"] = reply.text
     entry["latency_ms"] = round((time.perf_counter() - start) * 1000)
-    _write_log(entry)
+    shop.add_line("messages", entry)  # step 6: log what happened
     return reply
 
 
-def _run_steps(conversation: list[dict], entry: dict) -> Reply:
+def _run_steps(shop: Shop, conversation: list[dict], entry: dict) -> Reply:
     """Steps 2 to 5. Adds what each step found to the log entry as it goes."""
 
     # Step 2: score every customer message and keep the highest, so a trick in one
@@ -98,7 +87,7 @@ def _run_steps(conversation: list[dict], entry: dict) -> Reply:
     outcome = slip = None
     if answer.intent == "refund" and is_complete(answer.order_id, answer.email):
         request = RefundRequest(answer.order_id, answer.email, answer.has_unverified_claim)
-        decision, order = _decide_and_record(request, risk_score)
+        decision, order = _decide_and_record(shop, request, risk_score)
         outcome = entry["decision"] = decision.outcome.value
         entry["rule"] = decision.rule
         entry["order"] = _order_facts(order)
@@ -120,13 +109,15 @@ def _run_steps(conversation: list[dict], entry: dict) -> Reply:
     return Reply(text, outcome, slip)
 
 
-def _decide_and_record(request: RefundRequest, risk_score: float) -> tuple[Decision, Order | None]:
-    with orders_lock:
-        order = find_order(request.order_id)
+def _decide_and_record(
+    shop: Shop, request: RefundRequest, risk_score: float
+) -> tuple[Decision, Order | None]:
+    order = shop.find_order(request.order_id)
+    decision = decide(request, order, risk_score, DEMO_TODAY)
+    if decision.outcome == Outcome.APPROVE and not shop.mark_refunded(order.order_id):
+        # Another request refunded this order a moment ago, so decide again with that known.
+        order = shop.find_order(request.order_id)
         decision = decide(request, order, risk_score, DEMO_TODAY)
-        if decision.outcome == Outcome.APPROVE:
-            # Orders can't be changed, so swap in a copy that is marked as refunded.
-            ORDERS[order.order_id] = replace(order, already_refunded=True)
     return decision, order
 
 
@@ -149,10 +140,3 @@ def _order_facts(order: Order | None) -> dict | None:
         "final_sale": order.final_sale,
         "already_refunded": order.already_refunded,
     }
-
-
-def _write_log(entry: dict) -> None:
-    """Step 6: add one line of JSON to the log file."""
-    LOG_FILE.parent.mkdir(exist_ok=True)
-    with LOG_FILE.open("a", encoding="utf-8") as file:
-        file.write(json.dumps(entry) + "\n")

@@ -3,6 +3,7 @@
 import re
 from functools import lru_cache
 from pathlib import Path
+from threading import Lock
 
 import numpy as np
 import onnxruntime
@@ -24,8 +25,17 @@ def clean(text: str) -> str:
     return re.sub(r"[^\w']+", " ", text).strip()
 
 
-@lru_cache  # remembers the result, so the file is only read once
+# Without this, two visitors arriving together would both load the model, and memory could run out.
+_loading = Lock()
+
+
 def load_model():
+    with _loading:
+        return _read_model()
+
+
+@lru_cache  # remembers the result, so the file is only read once
+def _read_model():
     """Return the tokenizer (text -> numbers) and the network (numbers -> two scores).
 
     Both are in one file, so they can't get mixed up between versions. ONNX is a format for

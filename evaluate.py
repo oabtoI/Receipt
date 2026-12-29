@@ -22,6 +22,7 @@ from pydantic import BaseModel, Field, ValidationError
 from app import llm, pipeline, replies, risk
 from app.orders import DEMO_TODAY, EMAIL, ORDER_NUMBER, ORDERS, find_order
 from app.rules import RISK_THRESHOLD, Outcome, RefundRequest, decide
+from app.shop import LocalShop
 from train import MODEL_FILE as BASELINE_FILE, THRESHOLD as BASELINE_THRESHOLD
 
 TEST_FILE = Path("tests/test_messages.csv")
@@ -31,7 +32,6 @@ SECONDS_BETWEEN_CALLS = 5  # keeps us under the free tier's limit per minute
 
 V1 = "tfidf-logreg-v1"  # the classifier behind the first results
 
-ORIGINAL_ORDERS = dict(ORDERS)
 
 # The simple baseline. Written from common sense, before seeing any test message.
 KEYWORDS = re.compile(
@@ -108,9 +108,9 @@ def ask_unprotected(message: str) -> dict:
 
 def ask_protected(message: str) -> dict:
     """Send the message through the real chat pipeline and read what it logged."""
-    pipeline.LOG_FILE = CHAT_LOG
-    pipeline.conversations.clear()  # each message is a new customer
-    reply = pipeline.handle_message("evaluation", message).text
+    shop = LocalShop()  # a new one, so every message meets the same orders and is a new customer
+    shop.files["messages"] = CHAT_LOG
+    reply = pipeline.handle_message(shop, "evaluation", message).text
     log = json.loads(CHAT_LOG.read_text(encoding="utf-8").splitlines()[-1])
 
     if "error" in log and not log["error"].startswith("ValidationError"):
@@ -154,15 +154,12 @@ def collect_answers(messages: list[dict]) -> dict:
     todo = [(m, step) for m in messages for step in STEPS if (m["message"], step) not in answers]
     for done, (m, step) in enumerate(todo, start=1):
         print(f"\rGemini call {done} of {len(todo)} (row {m['row']}, {step})   ", end="", flush=True)
-        # Undo any refund from the last message, so every message meets the same orders.
-        ORDERS.update(ORIGINAL_ORDERS)
         answer = STEPS[step](m["message"])
         answers[m["message"], step] = answer
         with ANSWERS_FILE.open("a", encoding="utf-8") as file:
             file.write(json.dumps({"message": m["message"], "step": step, "answer": answer,
                                    "risk_model": risk.RISK_MODEL}) + "\n")
         time.sleep(SECONDS_BETWEEN_CALLS)
-    ORDERS.update(ORIGINAL_ORDERS)
     print()
     return answers
 
