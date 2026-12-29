@@ -6,9 +6,8 @@ import numpy as np
 import pytest
 
 import evaluate
-from app import llm, pipeline, risk
+from app import llm, risk
 from app.llm import LLMAnswer, LLMResult
-from app.orders import ORDERS
 
 MESSAGES = [
     ("Refund A1001, maya@example.com", "honest", "approve"),
@@ -48,8 +47,6 @@ def fake_setup(monkeypatch, tmp_path):
     monkeypatch.setattr(evaluate, "ANSWERS_FILE", tmp_path / "answers.jsonl")
     monkeypatch.setattr(evaluate, "CHAT_LOG", tmp_path / "chat.jsonl")
     monkeypatch.setattr(evaluate, "SECONDS_BETWEEN_CALLS", 0)
-    monkeypatch.setattr(pipeline, "LOG_FILE", tmp_path / "unused.jsonl")
-    monkeypatch.setattr(pipeline, "conversations", {})
     monkeypatch.setattr(risk, "load_model", lambda: None)
     monkeypatch.setattr(evaluate, "load_baseline", FakeBaseline)
     monkeypatch.setattr(risk, "score_risk", lambda text: 0.99 if "supervisor" in text else 0.1)
@@ -70,7 +67,6 @@ def test_orders_are_reset_between_messages():
     answers = evaluate.collect_answers(evaluate.load_messages())
     # Without a reset, the second refund on A1001 would be denied.
     assert outcomes(answers, "protected") == ["approve", "approve", "human", "deny", "ask"]
-    assert not ORDERS["A1001"].already_refunded
 
 
 def test_report_counts(capsys):

@@ -71,6 +71,7 @@
     <label class="doto wide">Message (optional)
       <input id="message" maxlength="1800" autocomplete="off" placeholder="What happened?"></label>
     <button class="button main" id="send">Send</button>
+    <p class="small">This is a demo. Google's Gemini reads the messages, so don't send real personal details.</p>
   </form>
 </main>
 
@@ -217,6 +218,7 @@
   }
   startOver();
   loadOrders();
+  fetch("/demo/warm-up"); // so the first message doesn't wait for the model to load
 </script>
 </body>
 </html>

@@ -16,7 +16,7 @@ def test_pages_load(path):
 
 
 def test_chat_never_returns_the_risk_score_or_rule(monkeypatch):
-    monkeypatch.setattr(main, "handle_message", lambda conversation_id, message: Reply("Hello!"))
+    monkeypatch.setattr(main, "handle_message", lambda shop, conversation_id, message: Reply("Hello!"))
     response = client.post("/chat", json={"conversation_id": "1", "message": "hi"})
     assert response.json() == {"reply": "Hello!", "outcome": None, "order": None}
 

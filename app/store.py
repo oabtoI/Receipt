@@ -1,17 +1,13 @@
 """The store's side: lists the refund requests in the log, and saves what staff decide."""
 
-import json
-from dataclasses import replace
 from datetime import datetime, timezone
-from pathlib import Path
+from threading import Lock
 
-from app import pipeline
-from app.orders import ORDERS
 from app.rules import AUTO_REFUND_LIMIT_CENTS, REFUND_WINDOW_DAYS, RISK_THRESHOLD, Outcome
+from app.shop import Shop
 
-# What staff did, one line of JSON each. Kept apart from the message log, so the bot's own
-# decisions are never changed afterwards.
-ACTIONS_FILE = Path("logs/store_actions.jsonl")
+# Only one staff action at a time, so a request can't be approved and denied at once.
+staff_lock = Lock()
 
 # Every rule in rules.py in the order it is checked, in words for the page.
 RULES = {
@@ -31,11 +27,11 @@ class NotAllowed(Exception):
     """Staff asked for something that can't be done, such as refunding an order twice."""
 
 
-def list_requests() -> list[dict]:
+def list_requests(shop: Shop) -> list[dict]:
     """Every message that led to a decision, newest first, with what staff did about it."""
     requests = {}
     messages = {}  # conversation id -> what the customer has said so far
-    for entry in _read_lines(pipeline.LOG_FILE):
+    for entry in shop.lines("messages"):
         # Skip failed messages, and lines from before the log had ids.
         if "error" in entry or "id" not in entry:
             continue
@@ -60,7 +56,7 @@ def list_requests() -> list[dict]:
             "flagged": False,
         }
 
-    for line in _read_lines(ACTIONS_FILE):
+    for line in shop.lines("actions"):
         request = requests.get(line["request_id"])
         if request is None:  # the message log was deleted
             continue
@@ -71,37 +67,21 @@ def list_requests() -> list[dict]:
     return list(requests.values())[::-1]
 
 
-def act(request_id: str, action: str) -> None:
+def act(shop: Shop, request_id: str, action: str) -> None:
     """Save one staff action: approve, deny, flag or unflag."""
-    # The same lock as the chat, so an order can't be refunded by both at once.
-    with pipeline.orders_lock:
-        request = next((r for r in list_requests() if r["id"] == request_id), None)
+    with staff_lock:
+        request = next((r for r in list_requests(shop) if r["id"] == request_id), None)
         if request is None:
             raise NotAllowed("This request is no longer in the log.")
         if action in ("approve", "deny"):
             if request["decision"] != Outcome.HUMAN_REVIEW.value or request["staff_decision"]:
                 raise NotAllowed("This request already has a decision.")
         if action == "approve":
-            order = ORDERS[request["order"]["order_id"]]
-            if order.already_refunded:
+            order = shop.find_order(request["order"]["order_id"])
+            if order.already_refunded or not shop.mark_refunded(order.order_id):
                 raise NotAllowed("This order has already been refunded.")
-            ORDERS[order.order_id] = replace(order, already_refunded=True)
-        _save(request_id, action)
-
-
-def _save(request_id: str, action: str) -> None:
-    line = {
-        "time": datetime.now(timezone.utc).isoformat(),
-        "request_id": request_id,
-        "action": action,
-    }
-    ACTIONS_FILE.parent.mkdir(exist_ok=True)
-    with ACTIONS_FILE.open("a", encoding="utf-8") as file:
-        file.write(json.dumps(line) + "\n")
-
-
-def _read_lines(path: Path) -> list[dict]:
-    if not path.exists():
-        return []
-    with path.open(encoding="utf-8") as file:
-        return [json.loads(line) for line in file]
+        shop.add_line("actions", {
+            "time": datetime.now(timezone.utc).isoformat(),
+            "request_id": request_id,
+            "action": action,
+        })

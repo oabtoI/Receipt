@@ -1,21 +1,44 @@
 """The web server: three pages, and the endpoints that they talk to."""
 
+import uuid
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
-from fastapi import FastAPI, HTTPException
+import redis
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from app import store
-from app.orders import DEMO_TODAY, ORDERS
+from app import limits, risk, store
+from app.orders import DEMO_TODAY
 from app.pipeline import handle_message
 from app.rules import RISK_THRESHOLD
+from app.shop import KEEP_SECONDS, REDIS_URL, LocalShop, OnlineShop, Shop
 
 app = FastAPI()
 PAGES = Path(__file__).parent / "pages"
 app.mount("/static", StaticFiles(directory=PAGES / "static"))
+
+# Online there is a database, and every visitor has their own shop in it. See shop.py.
+database = redis.from_url(REDIS_URL, decode_responses=True) if REDIS_URL else None
+local_shop = LocalShop()
+
+
+def get_shop(request: Request, response: Response) -> Shop:
+    """The shop this request belongs to. Online, a random id in a cookie says which."""
+    if database is None:
+        return local_shop
+    try:
+        visitor = str(uuid.UUID(request.cookies.get("visitor", "")))
+    except ValueError:  # no cookie yet, or one that we didn't make
+        visitor = str(uuid.uuid4())
+    response.set_cookie("visitor", visitor, max_age=KEEP_SECONDS, secure=True, httponly=True, samesite="lax")
+    return OnlineShop(database, visitor)
+
+
+# FastAPI calls get_shop for every endpoint that has a parameter of this type.
+VisitorShop = Annotated[Shop, Depends(get_shop)]
 
 
 class ChatRequest(BaseModel):
@@ -47,34 +70,47 @@ def store_page():
 
 
 @app.post("/chat")
-def chat(request: ChatRequest):
+def chat(body: ChatRequest, request: Request, shop: VisitorShop):
+    if database is not None:
+        # Vercel fills in both headers itself, so a visitor can't fake them.
+        address = request.headers.get("x-real-ip", "unknown")
+        country = request.headers.get("x-vercel-ip-country", "")
+        if refusal := limits.refusal(database, address, country):
+            return {"reply": refusal, "outcome": None, "order": None}
     # The risk score and rule are left out, because showing them to customers would teach a
     # manipulator how to avoid them. Only the store page has them.
-    reply = handle_message(request.conversation_id, request.message)
+    reply = handle_message(shop, body.conversation_id, body.message)
     return {"reply": reply.text, "outcome": reply.outcome, "order": reply.order}
 
 
 @app.get("/demo/orders")
-def demo_orders():
+def demo_orders(shop: VisitorShop):
     """The made-up orders, so visitors have something to try. A real store must not have this."""
-    return {"today": DEMO_TODAY, "orders": list(ORDERS.values())}
+    return {"today": DEMO_TODAY, "orders": shop.orders()}
 
 
-# There is no login, so anyone who can open the app can use these two. That is fine on your
-# own computer, but a real store would need one.
+@app.get("/demo/warm-up")
+def warm_up():
+    """Load the model while the visitor is still typing, so their first message isn't slow."""
+    risk.load_model()
+    return {"ok": True}
+
+
+# There is no login. On your own computer, anyone who can open the app can use these two. Online,
+# visitors only reach their own shop. A real store would need a login.
 @app.get("/store/requests")
-def store_requests():
+def store_requests(shop: VisitorShop):
     return {
         "threshold": RISK_THRESHOLD,
         "rules": [{"rule": rule, "text": text} for rule, text in store.RULES.items()],
-        "requests": store.list_requests(),
+        "requests": store.list_requests(shop),
     }
 
 
 @app.post("/store/requests/{request_id}")
-def store_action(request_id: str, body: StaffAction):
+def store_action(request_id: str, body: StaffAction, shop: VisitorShop):
     try:
-        store.act(request_id, body.action)
+        store.act(shop, request_id, body.action)
     except store.NotAllowed as error:
         raise HTTPException(status_code=409, detail=str(error))
     return {"ok": True}

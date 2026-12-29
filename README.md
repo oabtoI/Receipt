@@ -62,4 +62,6 @@ uvicorn app.main:app
 Then open http://127.0.0.1:8000 for the landing page, `/chat` for the customer chat or `/store` for the store page.
 Run the tests with `python -m pytest`.
 
+[DEPLOY.md](DEPLOY.md) says how to put it online, where every visitor gets a private demo and needs no API key.
+
 This is a demo: the orders are made up, no money moves, and the store page has no login.

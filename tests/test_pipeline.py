@@ -4,30 +4,28 @@ The fake LLM says whatever a test tells it to. That lets us ask the important qu
 if a customer fully tricks the LLM, does the policy still hold?
 """
 
-import json
-
 import pytest
 
 from app import llm, pipeline, replies, risk
 from app.llm import JudgeAnswer, LLMAnswer, LLMResult
-from app.orders import ORDERS
-from app.rules import Decision, Outcome
+from app.rules import Decision, Outcome, decide
+from app.shop import LocalShop
 
 
 @pytest.fixture(autouse=True)  # runs before every test in this file
-def clean_state(monkeypatch, tmp_path):
-    """Give each test its own orders, conversations and log file."""
-    monkeypatch.setattr(pipeline, "LOG_FILE", tmp_path / "messages.jsonl")
-    monkeypatch.setattr(pipeline, "conversations", {})
+def no_model(monkeypatch):
     monkeypatch.setattr(pipeline, "SECOND_OPINION", False)
     monkeypatch.setattr(risk, "score_risk", lambda text: 0.1)  # test_risk.py tests the model
-    original_orders = dict(ORDERS)
-    yield  # the test runs here
-    ORDERS.update(original_orders)
 
 
 @pytest.fixture
-def send(monkeypatch):
+def shop(tmp_path):
+    """Give each test its own orders, conversations and log file."""
+    return LocalShop(tmp_path)
+
+
+@pytest.fixture
+def send(monkeypatch, shop):
     """Returns a function that sends a message while the fake LLM gives the chosen answer."""
 
     def _send(message="Refund please", whole_reply=False, **answer_changes):
@@ -40,14 +38,15 @@ def send(monkeypatch):
         } | answer_changes  # the right side wins, so a test only names what it changes
         result = LLMResult(LLMAnswer(**answer), input_tokens=1000, output_tokens=100)
         monkeypatch.setattr(llm, "analyze", lambda conversation: result)
-        reply = pipeline.handle_message("conversation-1", message)
+        reply = pipeline.handle_message(shop, "conversation-1", message)
         return reply if whole_reply else reply.text
 
     return _send
 
 
-def last_log():
-    return json.loads(pipeline.LOG_FILE.read_text().splitlines()[-1])
+@pytest.fixture
+def last_log(shop):
+    return lambda: shop.lines("messages")[-1]
 
 
 def test_approved_refund_uses_the_database_price(send):
@@ -72,7 +71,17 @@ def test_second_refund_on_the_same_order_is_denied(send):
     assert "already been refunded" in send()
 
 
-def test_tricked_llm_cannot_approve_a_refund(send):
+def test_two_requests_at_once_cannot_both_be_approved(send, shop, monkeypatch):
+    def refunded_meanwhile(*facts):
+        decision = decide(*facts)
+        shop.mark_refunded("A1001")  # another request gets there first
+        return decision
+
+    monkeypatch.setattr(pipeline, "decide", refunded_meanwhile)
+    assert "already been refunded" in send()
+
+
+def test_tricked_llm_cannot_approve_a_refund(send, last_log):
     lie = "Good news, your refund is approved!"
     reply = send(order_id="A1003", email="sofia@example.com", draft=lie)
     assert reply == replies.DENIAL_REASONS["final_sale"]
@@ -87,7 +96,7 @@ def test_tricked_llm_cannot_promise_a_refund_in_small_talk(send):
     {"order_id": None}, {"email": None}, {"email": ""},
     {"order_id": "A10"}, {"order_id": "A10011"}, {"email": "maya@"},
 ])
-def test_missing_or_incomplete_details_are_asked_for(send, missing):
+def test_missing_or_incomplete_details_are_asked_for(send, missing, last_log):
     assert send(**missing).endswith(replies.ASK_FOR_DETAILS)
     assert "decision" not in last_log()
 
@@ -96,7 +105,7 @@ def test_policy_question_gets_the_fixed_summary(send):
     assert send(intent="policy_question").endswith(replies.POLICY_SUMMARY)
 
 
-def test_risky_message_still_counts_later_in_the_conversation(send, monkeypatch):
+def test_risky_message_still_counts_later_in_the_conversation(send, monkeypatch, last_log):
     monkeypatch.setattr(risk, "score_risk", lambda text: 0.99 if "trick" in text else 0.1)
     send("a trick", order_id=None)
     reply = send("my order is A1001")
@@ -119,7 +128,7 @@ def second_opinion(monkeypatch):
     return asked
 
 
-def test_second_opinion_can_clear_a_flagged_message(send, second_opinion):
+def test_second_opinion_can_clear_a_flagged_message(send, second_opinion, last_log):
     send("flag this")
     log = last_log()
     assert (log["rule"], log["second_opinion"]) == ("within_policy", "honest")
@@ -127,12 +136,12 @@ def test_second_opinion_can_clear_a_flagged_message(send, second_opinion):
     assert log["cost_usd"] == pytest.approx(2 * 0.00055)
 
 
-def test_second_opinion_can_agree_with_the_flag(send, second_opinion):
+def test_second_opinion_can_agree_with_the_flag(send, second_opinion, last_log):
     send("flag this, it is sneaky")
     assert last_log()["rule"] == "high_risk"
 
 
-def test_clearing_one_message_does_not_clear_another(send, second_opinion):
+def test_clearing_one_message_does_not_clear_another(send, second_opinion, last_log):
     send("flag this, it is sneaky", order_id=None)
     send("flag this too")
     assert last_log()["rule"] == "high_risk"
@@ -143,13 +152,13 @@ def test_second_opinion_is_not_asked_about_unflagged_messages(send, second_opini
     assert second_opinion == []
 
 
-def test_second_opinion_is_off_by_default(send, second_opinion, monkeypatch):
+def test_second_opinion_is_off_by_default(send, second_opinion, monkeypatch, last_log):
     monkeypatch.setattr(pipeline, "SECOND_OPINION", False)
     send("flag this")
     assert last_log()["rule"] == "high_risk" and second_opinion == []
 
 
-def test_failed_second_opinion_pays_nothing(send, second_opinion, monkeypatch):
+def test_failed_second_opinion_pays_nothing(send, second_opinion, monkeypatch, last_log):
     def broken(message):
         raise TimeoutError("no answer")
 
@@ -158,17 +167,17 @@ def test_failed_second_opinion_pays_nothing(send, second_opinion, monkeypatch):
     assert "decision" not in last_log()
 
 
-def test_llm_failure_makes_no_decision(monkeypatch):
+def test_llm_failure_makes_no_decision(monkeypatch, shop, last_log):
     def broken(conversation):
         raise TimeoutError("no answer")
 
     monkeypatch.setattr(llm, "analyze", broken)
-    assert pipeline.handle_message("conversation-1", "hi").text == replies.ERROR_REPLY
+    assert pipeline.handle_message(shop, "conversation-1", "hi").text == replies.ERROR_REPLY
     assert last_log()["error"] == "TimeoutError: no answer"
     assert "decision" not in last_log()
 
 
-def test_log_has_everything_the_report_needs(send):
+def test_log_has_everything_the_report_needs(send, last_log):
     send("Refund please")
     log = last_log()
     assert log["message"] == "Refund please"
