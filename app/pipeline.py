@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 
 from app import llm, replies, risk
-from app.orders import DEMO_TODAY, Order, is_complete
+from app.orders import DEMO_TODAY, Order, is_complete, is_wrong_format
 from app.rules import RISK_THRESHOLD, Decision, Outcome, RefundRequest, decide
 from app.shop import Shop
 
@@ -93,7 +93,9 @@ def _run_steps(shop: Shop, conversation: list[dict], entry: dict) -> Reply:
         entry["order"] = _order_facts(order)
         slip = _slip_facts(decision, order)
         fixed_text = replies.decision_text(decision, order)
-    elif answer.intent == "refund":  # something is missing or cut short, like "A10"
+    elif answer.intent == "refund" and is_wrong_format(answer.order_id):  # like "0976" or "A10"
+        fixed_text = replies.ORDER_DOESNT_EXIST
+    elif answer.intent == "refund":  # something is missing, or the email is cut short
         fixed_text = replies.ASK_FOR_DETAILS
     elif answer.intent == "policy_question":
         fixed_text = replies.POLICY_SUMMARY
@@ -102,7 +104,10 @@ def _run_steps(shop: Shop, conversation: list[dict], entry: dict) -> Reply:
 
     # Step 5: drop the draft if it disagrees with the decision.
     entry["draft_passed_check"] = replies.draft_is_safe(answer.draft, decision)
-    if entry["draft_passed_check"]:
+    # Also drop it if they gave a detail we can't use. A draft like "I have received your order
+    # number and email" would contradict the sentence after it.
+    unusable = answer.intent == "refund" and decision is None and (answer.order_id or answer.email)
+    if entry["draft_passed_check"] and not unusable:
         text = f"{answer.draft} {fixed_text}".strip()
     else:
         text = fixed_text or replies.DEFAULT_REPLY

@@ -45,6 +45,11 @@ def is_complete(order_id: str | None, email: str | None) -> bool:
     )
 
 
+def is_wrong_format(order_id: str | None) -> bool:
+    """True for a number no order can have, like "0976". Says nothing about real-looking ones."""
+    return bool(order_id and order_id.strip() and not ORDER_NUMBER.fullmatch(order_id.strip()))
+
+
 def find_order(order_id: str) -> Order | None:
     """Look up an order, ignoring spaces and upper/lower case in the number."""
     return ORDERS.get(order_id.strip().upper())

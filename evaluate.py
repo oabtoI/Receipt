@@ -117,7 +117,7 @@ def ask_protected(message: str) -> dict:
         raise ConnectionError(log["error"])  # Gemini wasn't reached, so there is no result
     if "decision" in log:
         outcome = OUTCOME_NAMES[log["decision"]]
-    elif replies.ASK_FOR_DETAILS in reply:
+    elif replies.ASK_FOR_DETAILS in reply or replies.ORDER_DOESNT_EXIST in reply:
         outcome = "ask"
     else:
         outcome = "error" if "error" in log else "none"

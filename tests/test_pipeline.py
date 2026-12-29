@@ -93,12 +93,28 @@ def test_tricked_llm_cannot_promise_a_refund_in_small_talk(send):
 
 
 @pytest.mark.parametrize("missing", [
-    {"order_id": None}, {"email": None}, {"email": ""},
-    {"order_id": "A10"}, {"order_id": "A10011"}, {"email": "maya@"},
+    {"order_id": None}, {"order_id": " "}, {"email": None}, {"email": ""}, {"email": "maya@"},
 ])
 def test_missing_or_incomplete_details_are_asked_for(send, missing, last_log):
     assert send(**missing).endswith(replies.ASK_FOR_DETAILS)
     assert "decision" not in last_log()
+
+
+@pytest.mark.parametrize("order_id", ["0976", "A10", "A10011"])
+@pytest.mark.parametrize("email", ["maya@example.com", None])
+def test_order_number_in_the_wrong_format_does_not_exist(send, order_id, email, last_log):
+    draft = "I have received your order number and email address."
+    assert send(order_id=order_id, email=email, draft=draft) == replies.ORDER_DOESNT_EXIST
+    assert "decision" not in last_log()
+
+
+def test_asking_again_does_not_say_the_details_arrived(send):
+    draft = "I have received your order number and email address."
+    assert send(email="maya@", draft=draft) == replies.ASK_FOR_DETAILS
+
+
+def test_unknown_order_and_wrong_email_get_the_same_answer(send):
+    assert send(order_id="A9999") == send(email="ben@example.com")
 
 
 def test_policy_question_gets_the_fixed_summary(send):
