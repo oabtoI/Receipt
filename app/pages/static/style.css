@@ -1,0 +1,43 @@
+/* Shared by all three pages. Doto is for headings, names and buttons. It is hard to read when
+   small, so small text uses Courier Prime. */
+@import url("https://fonts.googleapis.com/css2?family=Doto:wght@900&family=Courier+Prime:wght@400;700&display=swap");
+
+:root {
+  --blue: #4f6b9a;
+  --pale-blue: #e4eefa;
+  --faint-blue: #f3f7fd;
+  --ink: #1b2a41;
+  --muted: #526075;
+  --line: #d9e3f1;
+  --border: #7f8faa;
+  --pink: #f6d3d8;
+  --yellow: #fbe6a2;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: white; color: var(--ink); font: 17px/1.45 "Courier Prime", "Courier New", monospace; }
+h1, h2, h3, p, ul, ol, dl, dd, blockquote { margin: 0; padding: 0; }
+ul, ol { list-style: none; }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: default; opacity: 0.6; }
+:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+.on-blue :focus-visible { outline-color: white; }
+
+h1, h2, h3, .doto { font-family: "Doto", "Courier New", monospace; font-weight: 900; line-height: 1.1; }
+.small { font-size: 15px; }
+.muted { color: var(--muted); }
+
+.button { min-height: 44px; padding: 0 20px; border: 1.5px solid var(--border); border-radius: 6px; background: white;
+  font-family: "Doto", "Courier New", monospace; font-size: 20px; font-weight: 900; }
+.button.main { border-color: var(--blue); background: var(--blue); color: white; }
+
+.top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px;
+  min-height: 72px; padding: 14px 32px; background: var(--pale-blue); }
+.logo { display: flex; align-items: center; gap: 10px; color: inherit; font-size: 28px; text-decoration: none; }
+
+/* The colors of the three outcomes, on both the chat and the store page. */
+.approve { background: var(--blue); color: white; }
+.deny { background: var(--pink); }
+.human_review { background: var(--yellow); }

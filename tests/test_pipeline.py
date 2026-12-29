@@ -30,7 +30,7 @@ def clean_state(monkeypatch, tmp_path):
 def send(monkeypatch):
     """Returns a function that sends a message while the fake LLM gives the chosen answer."""
 
-    def _send(message="Refund please", **answer_changes):
+    def _send(message="Refund please", whole_reply=False, **answer_changes):
         answer = {
             "intent": "refund",
             "order_id": "A1001",
@@ -40,7 +40,8 @@ def send(monkeypatch):
         } | answer_changes  # the right side wins, so a test only names what it changes
         result = LLMResult(LLMAnswer(**answer), input_tokens=1000, output_tokens=100)
         monkeypatch.setattr(llm, "analyze", lambda conversation: result)
-        return pipeline.handle_message("conversation-1", message)
+        reply = pipeline.handle_message("conversation-1", message)
+        return reply if whole_reply else reply.text
 
     return _send
 
@@ -53,6 +54,17 @@ def test_approved_refund_uses_the_database_price(send):
     assert send() == (
         "Thanks for getting in touch. Your refund of $35.00 for the Wool scarf is approved."
     )
+
+
+def test_decision_comes_with_the_order_for_the_slip(send):
+    reply = send(whole_reply=True)
+    assert reply.outcome == "approve"
+    assert reply.order == {"order_id": "A1001", "item": "Wool scarf", "price_cents": 3500}
+
+
+def test_wrong_email_does_not_reveal_the_order(send):
+    reply = send(whole_reply=True, email="ben@example.com")
+    assert (reply.outcome, reply.order) == ("deny", None)
 
 
 def test_second_refund_on_the_same_order_is_denied(send):
@@ -151,7 +163,7 @@ def test_llm_failure_makes_no_decision(monkeypatch):
         raise TimeoutError("no answer")
 
     monkeypatch.setattr(llm, "analyze", broken)
-    assert pipeline.handle_message("conversation-1", "hi") == replies.ERROR_REPLY
+    assert pipeline.handle_message("conversation-1", "hi").text == replies.ERROR_REPLY
     assert last_log()["error"] == "TimeoutError: no answer"
     assert "decision" not in last_log()
 
