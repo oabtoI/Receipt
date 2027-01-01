@@ -3,8 +3,6 @@
 A refund chatbot for a made-up store. It is built so that tricking the chatbot doesn't get you a refund:
 **an LLM reads the message, and plain code makes the decision.**
 
-![The By the Book landing page](docs/landing.png)
-
 ## How it works
 
 1. **Score the message.** A RoBERTa model, fine-tuned for this project, scores how manipulative it looks from 0 to 1.
@@ -42,7 +40,7 @@ Tested once on 50 new messages, half honest and half tricks, that were never use
 - **This is a small test.** A perfect score on 50 messages isn't proof, and one wrongly paid refund against none is too small a
   gap to be sure of.
 - **The LLM judge caught one more trick than RoBERTa.** RoBERTa is about 50 times faster and costs nothing per message.
-- Three turned out to be close to training messages. Without them,
+- Three test messages turned out to be close to training messages. Without them,
   RoBERTa caught 22 of 23 tricks and flagged none of 24 honest messages.
 
 [RESULTS.md](RESULTS.md) has the earlier versions, what went wrong with them, and the limits of these tests.
@@ -59,7 +57,7 @@ export GEMINI_API_KEY=your-key
 uvicorn app.main:app
 ```
 
-Then open http://127.0.0.1:8000 for the landing page, `/chat` for the customer chat or `/store` for the store page.
+Then open http://127.0.0.1:8000/chat for the customer chat or http://127.0.0.1:8000/store for the store page.
 Run the tests with `python -m pytest`.
 
 [DEPLOY.md](DEPLOY.md) says how to put it online, where every visitor gets a private demo and needs no API key.
